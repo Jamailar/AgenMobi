@@ -1,0 +1,12 @@
+/node_modules/
+/.m0/
+.DS_Store
+/dist/
+/releases/
+/references/
+__pycache__/
+*.pyc
+
+# Local ESP32 firmware build artifacts
+/firmware/AgenMobiC3Mouse/build/
+/firmware/*.bin

@@ -1,0 +1,6 @@
+class PyMobileDevice3Exception(Exception): pass
+class PairingDialogResponsePendingError(PyMobileDevice3Exception): pass
+class PasswordRequiredError(PyMobileDevice3Exception): pass
+class UserDeniedPairingError(PyMobileDevice3Exception): pass
+class AlreadyMountedError(PyMobileDevice3Exception): pass
+class DeveloperModeIsNotEnabledError(PyMobileDevice3Exception): pass

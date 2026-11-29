@@ -1,0 +1,104 @@
+/*
+ * AgenMobi design tokens. See docs/设计规范.md.
+ * Neutral graphite base. Color appears only to carry meaning:
+ *   ink     primary actions, selection
+ *   accent  AI (the only hue tied to the brand)
+ *   live    a device is online
+ *   danger  destructive actions and failures
+ *   warn    something waits on the person
+ * Light and dark follow the system appearance.
+ */
+:root {
+  color-scheme: light;
+
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --hover: rgb(0 0 0 / 0.045);
+  --press: rgb(0 0 0 / 0.08);
+  --line: rgb(0 0 0 / 0.08);
+  --line-strong: rgb(0 0 0 / 0.14);
+  --screen: #0b0b0c;
+
+  --text-1: #18181b;
+  --text-2: #5f5f68;
+  --text-3: #9a9aa3;
+
+  --ink: #18181b;
+  --on-ink: #ffffff;
+
+  --accent: #4b55e6;
+  --accent-soft: rgb(75 85 230 / 0.09);
+  --live: #16a36d;
+  --warn: #c27c0e;
+  --danger: #d93a3a;
+  --danger-soft: rgb(217 58 58 / 0.08);
+
+  --shadow-pop: 0 12px 40px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --focus: 0 0 0 3px rgb(75 85 230 / 0.28);
+
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Segoe UI", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --fs-xl: 22px;
+
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Motion: things arrive quickly and settle; springs only for small confirmations (badges, presses). */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t: 140ms;
+  --t-slow: 280ms;
+
+  /* Cards sit on the page with a hairline and a whisper of shadow; lifted ones float. */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 0 0 1px rgb(0 0 0 / 0.06);
+  --shadow-lift: 0 8px 28px rgb(0 0 0 / 0.08), 0 0 0 1px rgb(0 0 0 / 0.07);
+  --content-w: 720px;
+  --seg-thumb: #ffffff;
+  --panel: #f4f4f5;
+  --seg-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --bg: #121214;
+    --surface: #18181b;
+    --surface-2: #1e1e22;
+    --hover: rgb(255 255 255 / 0.05);
+    --press: rgb(255 255 255 / 0.09);
+    --line: rgb(255 255 255 / 0.07);
+    --line-strong: rgb(255 255 255 / 0.13);
+    --screen: #000000;
+
+    --text-1: #ececee;
+    --text-2: #a1a1aa;
+    --text-3: #6b6b74;
+
+    --ink: #ececee;
+    --on-ink: #121214;
+
+    --accent: #7b84ff;
+    --accent-soft: rgb(123 132 255 / 0.12);
+    --live: #34c98b;
+    --warn: #e0a43a;
+    --danger: #f06464;
+    --danger-soft: rgb(240 100 100 / 0.1);
+
+    --shadow-pop: 0 16px 48px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.08);
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.07);
+    --shadow-lift: 0 10px 32px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.1);
+    --seg-thumb: rgb(255 255 255 / 0.12);
+    --panel: #0e0e10;
+    --seg-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    --focus: 0 0 0 3px rgb(123 132 255 / 0.35);
+  }
+}

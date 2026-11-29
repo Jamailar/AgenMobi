@@ -1,0 +1,210 @@
+import { z } from 'zod';
+import { platformIds } from './platforms.mjs';
+
+export function fault(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+export const id = z.string().min(1).max(100);
+export const ids = z.array(id).max(64);
+export const customPlatformId = z.string().regex(/^custom-[a-z0-9-]+$/).max(64);
+export const accountPlatformId = z.union([z.enum(platformIds), customPlatformId]);
+/** Keys an MCP agent may press. DELETE is Backspace (KEYCODE_DEL). */
+export const key = z.enum(['HOME', 'BACK', 'ENTER', 'RECENTS', 'DELETE']);
+export const deviceKey = z.enum([
+  'HOME', 'BACK', 'ENTER', 'RECENTS', 'DELETE', 'FORWARD_DELETE',
+  'SPACE', 'TAB', 'ARROW_UP', 'ARROW_DOWN', 'ARROW_LEFT', 'ARROW_RIGHT',
+  'MOVE_HOME', 'MOVE_END', 'PAGE_UP', 'PAGE_DOWN',
+  'VOLUME_UP', 'VOLUME_DOWN',
+  'SELECT_ALL', 'COPY', 'CUT', 'UNDO', 'REDO',
+]);
+export const text = z.string().min(1).max(4096);
+export const pixel = z.number().int().min(0).max(16384);
+/** An Android package name or an iOS bundle identifier (which may contain hyphens). */
+export const packageName = z.string().max(200).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+$/);
+export const device = { deviceId: id };
+const deviceRef = { deviceId: id.describe('list_devices 返回的 deviceId。它绑定到这台手机的硬件身份，断线、换 IP、USB 与无线切换后保持不变。') };
+const snapshotRef = id.describe('同一设备最近一次 get_screen 返回的 snapshotId，只能使用一次。');
+const coordinate = name => pixel.describe(`${name}，单位为 get_screen 返回图片的像素，原点在左上角。`);
+const screen = { ...deviceRef, snapshotId: snapshotRef };
+/** Default screenshot bound: most vision models downscale larger images, which would skew the coordinates they read. */
+export const screenshotDefaults = { maxSize: 1568, maxPixels: 1_150_000 };
+
+const imagePaths = z.array(z.string().startsWith('/').max(4096)).min(1).max(64)
+  .refine(files => JSON.stringify(files).length <= 60_000);
+
+export const tools = {
+  list_devices: {
+    description: '目标级任务先读 agenmobi://agent-card（同机默认 http://127.0.0.1:47380/.well-known/agent-card.json，实际地址以卡为准），匹配已声明 skill 后直接 A2A SendMessage；其次 run_workflow，需要精细操作时才直接控制。列出已登记的安卓手机和 iPhone：deviceId、platform（android 或 ios）、名称、型号、系统版本、连接方式、方向和占用状态。aiAvailable 为 true 的设备才能被当前会话操作；不可用时 unavailableReason 给出错误码。',
+    params: z.object({}).strict(), read: true,
+  },
+  list_accounts: {
+    description: '列出登记的平台账号及其所在设备。可按平台或 deviceId 筛选。安卓账号可返回应用包名；iPhone 的 Bundle ID 用 list_apps 查询。',
+    params: z.object({ platform: accountPlatformId.optional(), deviceId: id.optional() }).strict(), read: true,
+  },
+  get_screen: {
+    description: '获取指定设备当前画面的 PNG 截图和单次使用的 snapshotId。返回的 width/height 就是 tap、swipe、long_press 的坐标空间。'
+      + `默认把长边缩到 ${screenshotDefaults.maxSize} 像素以内且总像素不超过 ${screenshotDefaults.maxPixels}，以免模型再次缩放导致坐标偏差；`
+      + 'screenWidth/screenHeight 是手机原始分辨率。首次调用会让当前 MCP 会话占用该设备。',
+    params: z.object({
+      ...deviceRef,
+      maxSize: z.number().int().min(256).max(4096).optional()
+        .describe('截图长边上限（像素）。指定后只按此值缩放；不指定时使用默认上限。'),
+    }).strict(), read: true,
+  },
+  tap: {
+    description: '在截图像素坐标 (x, y) 点击一次。坐标必须在 0 ≤ x < width、0 ≤ y < height 内。成功后 snapshotId 失效，需重新 get_screen 确认结果。',
+    params: z.object({ ...screen, x: coordinate('横坐标'), y: coordinate('纵坐标') }).strict(),
+  },
+  long_press: {
+    description: '在截图像素坐标 (x, y) 长按，默认 800 毫秒。用于弹出菜单、拖动前选中等。成功后 snapshotId 失效。',
+    params: z.object({ ...screen, x: coordinate('横坐标'), y: coordinate('纵坐标'),
+      durationMs: z.number().int().min(300).max(3000).default(800).describe('按住时长，毫秒。') }).strict(),
+  },
+  swipe: {
+    description: '在截图像素坐标中从 (fromX, fromY) 滑动到 (toX, toY)。向上滑动内容向下滚动。成功后 snapshotId 失效。',
+    params: z.object({
+      ...screen, fromX: coordinate('起点横坐标'), fromY: coordinate('起点纵坐标'),
+      toX: coordinate('终点横坐标'), toY: coordinate('终点纵坐标'),
+      durationMs: z.number().int().min(80).max(3000).default(300).describe('滑动时长，毫秒。越短越像快速甩动。'),
+    }).strict(),
+  },
+  type_text: {
+    description: '把文本粘贴到手机当前聚焦的输入框，不会自动回车。先 tap 输入框使其获得焦点。snapshotId 可省略：省略时只要求本会话已通过 get_screen 占用该设备。',
+    params: z.object({ ...deviceRef, snapshotId: snapshotRef.optional(), text }).strict(),
+  },
+  press_key: {
+    description: '按下系统按键：HOME 主页、BACK 返回、ENTER 回车、RECENTS 最近任务、DELETE 删除光标前一个字符。iPhone 没有返回键，BACK 会从屏幕左缘向右滑动，RECENTS 会连按两次主屏幕。snapshotId 可省略，规则同 type_text。',
+    params: z.object({ ...deviceRef, snapshotId: snapshotRef.optional(), key }).strict(),
+  },
+  launch_app: {
+    description: '按 Android 包名或 iPhone 的 Bundle ID（如 com.apple.mobilesafari）启动指定设备的应用，并让当前会话占用该设备。包名可用 list_apps 查询。之后需 get_screen 查看画面。',
+    params: z.object({ ...deviceRef, packageName }).strict(),
+  },
+  list_apps: {
+    description: '列出指定设备上可从桌面启动的应用包名（iPhone 上是 Bundle ID），userApp 为 true 表示用户安装的应用。需要设备可用；此工具不占用设备。',
+    params: z.object(deviceRef).strict(), read: true,
+  },
+  send_images: {
+    description: '把本机图片按传入顺序送到指定设备的相册。返回 jobId；用 get_job 确认相册索引完成后再打开图片选择器。',
+    params: z.object({ ...device, files: imagePaths }).strict(),
+  },
+  get_job: {
+    description: '查询指定设备上的 MCP 传图任务和逐张图片的状态。unknown 表示结果待核对。',
+    params: z.object({ ...device, jobId: id }).strict(), read: true,
+  },
+  retry_job: {
+    description: '补做传图任务中明确失败且可重试的条目。已成功或结果未知的条目不会重复发送。',
+    params: z.object({ ...device, jobId: id }).strict(),
+  },
+};
+
+export const internalPhoneTools = {
+  get_ui_tree: { params: z.object(screen).strict() },
+  send_media: { params: z.object({ ...device, files: imagePaths.length(1), transferKey: z.uuid() }).strict() },
+  send_image_set: { params: z.object({ ...device, files: imagePaths.max(9), transferKey: z.uuid() }).strict() },
+};
+
+const profileText = z.string().trim().normalize();
+const androidPackageName = z.string().max(200).regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$/);
+
+export const publishFields = {
+  ...device,
+  requestId: z.uuid(),
+  platform: profileText.min(1).max(40),
+  account: profileText.min(1).max(120),
+  packageName: androidPackageName,
+  content: z.string().max(12_000),
+  instructions: z.string().trim().min(1).max(4_000),
+};
+
+export const publishTools = {
+  submit_publish_task: {
+    description: '把已获用户授权的单条发布任务交给 AgenMobi 内置 Agent。指定可供 AI 操作的 Android 设备、平台、登录账号、Android 包名、文案、发布要求及可选的本机图片绝对路径。调用立即返回 taskId；网络重试时复用同一个 requestId，避免重复发布。',
+    params: z.object({ ...publishFields, files: imagePaths.optional() }).strict(),
+  },
+  get_publish_task: {
+    description: '查询内置 Agent 发布任务的状态。unknown 需要在手机上核对，请勿重新提交同一内容。',
+    params: z.object({ taskId: z.uuid() }).strict(), read: true,
+  },
+  cancel_publish_task: {
+    description: '停止内置 Agent 继续操作手机。已点过发布的任务可能需要在手机上核对结果。',
+    params: z.object({ taskId: z.uuid() }).strict(),
+  },
+};
+
+/** Input for triggering a saved workflow from outside (MCP or the local HTTP API). */
+export const workflowRunFields = {
+  workflow: z.string().trim().min(1).max(100).describe('工作流的 id 或名称，用 list_workflows 查看。'),
+  deviceIds: z.array(id).min(1).max(20).optional()
+    .describe('要执行的手机，list_devices 返回的 deviceId。多台时各自独立执行，最多 2 台同时进行，其余排队。不填时用 accountIds 所在的手机，再不填用工作流的默认设备。'),
+  accountIds: z.array(id).min(1).max(20).optional()
+    .describe('按账号定向：list_accounts 返回的 accountId。会在账号所在的手机上执行，并告诉 AI 使用这个账号。'),
+  message: z.string().trim().max(4000).optional().describe('本次输入：要发布的文字、补充要求等。会附在工作流说明后交给手机上的 AI。'),
+  variables: z.record(z.string().min(1).max(40), z.string().max(500)).optional().describe('工作流里 {{变量名}} 的取值。'),
+  files: z.array(z.string().startsWith('/').max(4096)).max(20).optional().describe('本机文件的绝对路径（图片、HTML、文本等），会复制给 AI 作为材料。'),
+  urls: z.array(z.url({ protocol: /^https?$/ }).max(4000)).max(20).optional().describe('要 AI 阅读的网页链接。'),
+  requestId: z.uuid().optional().describe('幂等键。网络重试时复用同一个值，不会重复执行。'),
+  callbackUrl: z.url({ protocol: /^https?$/ }).max(2000).optional()
+    .describe('选填。运行开始、需要回答问题、等待批准或结束时 POST JSON：{ event, run, eventId, seq, createdAt }。通知持久保存并在失败后重试；用 eventId 去重，seq 是同一运行内的顺序。'),
+};
+
+const runRef = { runId: z.uuid().describe('run_workflow 返回的 runId。') };
+export const videoTaskDeclarationFields = {
+  declaration: z.string().trim().min(1).max(100).optional().describe('可选。指定的小红书内容声明选项，指定后照此设置；不指定则不设置声明。'),
+  contentSource: z.string().trim().min(1).max(100).optional().describe('可选。素材来源（例如“转载”“AI 生成”“自行拍摄”），据此选择对应声明；不指定则不设置声明。'),
+  cover: z.string().trim().min(1).max(400).optional().describe('可选。封面要求（例如“第3帧”或画面描述），指定后才设置封面；不指定保留默认封面。'),
+};
+export const videoTaskAnswerFields = {
+  topic: z.string().trim().min(1).max(4000).optional().describe('本次内容的主题或素材说明。'),
+  title: z.string().trim().min(1).max(100).optional().describe('用户指定的标题。'),
+  body: z.string().trim().min(1).max(4096).optional().describe('用户指定的正文。'),
+  ...videoTaskDeclarationFields,
+};
+export const structuredVideoTaskAnswer = z.object(videoTaskAnswerFields).strict()
+  .refine(value => Object.keys(value).length > 0, '请至少填写一个回答字段');
+const workflowResponse = z.object({ ...runRef,
+  interactionId: z.uuid().optional().describe('当前 confirmation.id，防止回答错误的问题。'),
+  revision: z.number().int().positive().optional().describe('当前 confirmation.revision。'),
+  replyId: z.uuid().optional().describe('本次回应的幂等键，网络重试复用同一值。'),
+  approved: z.boolean().optional(),
+  answer: z.union([z.string().trim().min(1).max(4000), structuredVideoTaskAnswer]).optional(),
+}).strict().refine(value => value.approved !== undefined || value.answer !== undefined, '请提供 approved 或 answer')
+  .refine(value => [value.interactionId, value.revision, value.replyId].every(item => item === undefined)
+    || [value.interactionId, value.revision, value.replyId].every(item => item !== undefined), 'interactionId、revision、replyId 必须一起提供');
+
+export const workflowTools = {
+  list_workflows: {
+    description: '目标级任务先读 agenmobi://agent-card（同机默认 http://127.0.0.1:47380/.well-known/agent-card.json，实际地址以卡为准），匹配已声明 skill 后直接 A2A SendMessage；A2A 不适用时再 run_workflow，需要精细操作时才直接控制。列出用户在 AgenMobi 里保存的工作流：id、名称、用途、说明、操作步骤、需要填写的变量、默认设备和确认策略。工作流是固定的操作规范，交给手机上的内置 AI 按步骤执行。',
+    params: z.object({}).strict(), read: true,
+  },
+  run_workflow: {
+    description: '定向运行一个工作流：指定工作流（id 或名称），以及在哪些手机（deviceIds）或哪些账号（accountIds）上执行，都不填时用工作流的默认设备。可附带本次输入的文字、变量、本机文件和链接。手机上的内置 AI 会先在 Mac 上处理材料，再按工作流步骤操作手机。调用立即返回每台手机的 runId，用 get_workflow_run 查询进度和结果。',
+    params: z.object(workflowRunFields).strict(),
+  },
+  get_workflow_run: {
+    description: '查询一次工作流运行的状态（queued、running、succeeded、blocked、failed、cancelled、unknown）、结果说明、执行计划和步骤记录。带 confirmation 时表示在等待：kind 为 question 是 AI 在提问，用 respond_workflow_run 回答；kind 为 plan 或其他是等待批准。unknown 需要在手机上核对，请勿重新运行同一内容。',
+    params: z.object(runRef).strict(), read: true,
+  },
+  respond_workflow_run: {
+    description: '回应正在等待的运行：从 get_workflow_run 的 confirmation 读取 id 和 revision，作为 interactionId、revision，并生成 replyId（重试复用）。AI 提问时传 answer 文本或 {topic,title,body,declaration,contentSource}；等待批准时传 approved（true 批准，false 拒绝）。只有工作流开启了「允许外部调用方批准」才能用 approved: true，否则请让用户在 AgenMobi 里批准。旧调用仍可只传 answer 或 approved。',
+    params: workflowResponse,
+  },
+  resume_workflow_run: {
+    description: '完成运行提示的手机操作（如解锁、切换账号、关闭弹窗）后，从已保存的检查点继续同一次运行。先 get_workflow_run 查看等待原因；问题用 respond_workflow_run 回答，计划须批准后继续。不要重新 run_workflow，以免重复执行。',
+    params: z.object(runRef).strict(),
+  },
+  list_workflow_run_events: {
+    description: '读取一次运行持久保存的事件和通知投递状态；afterSeq 可增量读取。callback 重试使用相同 eventId，接收端据此去重。',
+    params: z.object({ ...runRef, afterSeq: z.number().int().min(0).optional() }).strict(), read: true,
+  },
+  list_workflow_runs: {
+    description: '列出最近的工作流运行，可按工作流（id 或名称）或 deviceId 筛选，最新的在前。',
+    params: z.object({ workflow: z.string().trim().min(1).max(100).optional(), deviceId: id.optional(),
+      limit: z.number().int().min(1).max(50).optional() }).strict(), read: true,
+  },
+  cancel_workflow_run: {
+    description: '停止一次工作流运行。已经操作过手机的运行可能需要在手机上核对结果。',
+    params: z.object(runRef).strict(),
+  },
+};

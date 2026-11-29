@@ -1,0 +1,56 @@
+{
+  "name": "agenmobi",
+  "version": "0.2.11",
+  "private": true,
+  "description": "macOS desktop console and AI workflow runner for Android and iPhone devices",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "main": "src/main/index.mjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "npm run build && electron .",
+    "prepare:assets": "node m0/prepare.mjs",
+    "build": "mkdir -p dist/renderer && cp src/renderer/index.html dist/renderer/index.html && esbuild src/renderer/index.tsx --bundle --jsx=automatic --format=esm --minify --outdir=dist/renderer --entry-names=index",
+    "typecheck": "tsc -p tsconfig.json",
+    "package:mac": "npm run build && npm run prepare:assets && node scripts/package-mac.mjs",
+    "smoke:group": "node scripts/group-smoke.mjs",
+    "m0:prepare": "node m0/prepare.mjs",
+    "m0:build": "esbuild m0/renderer.mjs --bundle --format=esm --outfile=.m0/renderer.js",
+    "m0": "npm run m0:build && electron m0/main.mjs",
+    "m0:mcp": "node m0/mcp.mjs",
+    "m0:mcp:smoke": "node m0/mcp-smoke.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@a2a-js/sdk": "1.3.0",
+    "@ai-sdk/anthropic": "4.0.105",
+    "@ai-sdk/google": "4.0.121",
+    "@ai-sdk/openai": "4.0.118",
+    "@ai-sdk/openai-compatible": "3.0.92",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@xmldom/xmldom": "0.9.12",
+    "@yume-chan/adb": "2.3.1",
+    "@yume-chan/adb-scrcpy": "2.3.2",
+    "@yume-chan/adb-server-node-tcp": "2.1.0",
+    "@yume-chan/scrcpy": "2.3.0",
+    "@yume-chan/scrcpy-decoder-webcodecs": "2.1.0",
+    "ai": "7.0.173",
+    "pngjs": "5.0.0",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.0",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "electron": "45.2.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "productName": "AgenMobi"
+}

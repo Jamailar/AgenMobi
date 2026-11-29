@@ -1,0 +1,86 @@
+/*
+ * Motion. One vocabulary across the app:
+ *   - things arrive by fading in and rising a few pixels, and settle on --ease-out;
+ *   - lists and grids arrive in a quick stagger so the eye reads them top to bottom;
+ *   - small confirmations (badges, presses, the send button) use a gentle spring;
+ *   - things leave faster than they arrive.
+ * Entrance animations use `backwards` fill so no transform lingers afterwards (a lingering
+ * transform would become the containing block for fixed-position dialogs inside).
+ * Everything collapses to near-instant under prefers-reduced-motion (see app.css).
+ */
+
+@keyframes enter-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes enter-fade { from { opacity: 0; } }
+@keyframes enter-scale { from { opacity: 0; transform: scale(0.97); } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } }
+@keyframes modal-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes menu-down { from { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+@keyframes menu-up { from { opacity: 0; transform: translateY(4px) scale(0.96); } }
+@keyframes toast-in { from { opacity: 0; transform: translateX(28px) scale(0.98); } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(28px); } }
+@keyframes pop-in { from { transform: scale(0); } }
+@keyframes slide-down { from { opacity: 0; transform: translateY(-100%); } }
+@keyframes breathe { 50% { opacity: 0.55; transform: scale(0.9); } }
+@keyframes ai-glow {
+  0%, 100% { box-shadow: 0 0 0 2px var(--accent), 0 24px 60px rgb(0 0 0 / 0.18); }
+  50% { box-shadow: 0 0 0 2px var(--accent), 0 0 0 8px var(--accent-soft), 0 24px 60px rgb(0 0 0 / 0.18); }
+}
+
+/* Pages and tab panes ------------------------------------------------------------- */
+.page { animation: enter-fade 200ms var(--ease-out) backwards; }
+.page > .page-body, .page > .detail-body { animation: enter-up 340ms var(--ease-out) backwards; }
+.page-body.tab-pane { animation: enter-up 280ms var(--ease-out) backwards; }
+.detail .phone { animation: enter-scale 420ms var(--ease-out) backwards; }
+.detail .keys { animation: enter-up 420ms 80ms var(--ease-out) backwards; }
+.inspect-pane, .inspect > .device-agent { animation: enter-fade 220ms var(--ease-out) backwards; }
+.sync-strip { animation: slide-down 280ms var(--ease-out) backwards; }
+.notice { animation: enter-up 260ms var(--ease-out) backwards; }
+
+/* Staggered arrivals ------------------------------------------------------------- */
+.grid > .card { animation: enter-up 440ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button {
+  animation: enter-up 320ms var(--ease-out) backwards;
+}
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(2) { animation-delay: 30ms; }
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(3) { animation-delay: 60ms; }
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(4) { animation-delay: 90ms; }
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(5) { animation-delay: 120ms; }
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(6) { animation-delay: 150ms; }
+:is(.list > li, .settings > .block, .settings .agent-model > .block, .inspect-pane > section, .flow > li, .chat-suggest > button):nth-child(n+7) { animation-delay: 180ms; }
+.chat-turn { animation: enter-up 340ms var(--ease-out) backwards; }
+.chat-card .agent-confirm, .chat-card .agent-plan { animation: enter-scale 260ms var(--ease-out) backwards; }
+.chat-empty { animation: enter-up 400ms var(--ease-out) backwards; }
+
+/* Cards respond to the pointer --------------------------------------------------- */
+.card .card-screen { transition: box-shadow var(--t-slow) var(--ease-out), transform var(--t-slow) var(--ease-out); }
+.card:not(.dim):hover .card-screen { transform: translateY(-3px); }
+.card.ai .card-screen, .phone.ai { animation: ai-glow 2.4s ease-in-out infinite; }
+.check { transition: opacity var(--t), transform 220ms var(--ease-spring); }
+.check.on { transform: scale(1.06); }
+
+/* Dialogs, menus, toasts: in and out --------------------------------------------- */
+.modal-backdrop { animation: enter-fade 200ms var(--ease-out); }
+.modal { animation: modal-in 300ms var(--ease-out); }
+.modal-backdrop.leaving { animation: fade-out 180ms ease-in forwards; pointer-events: none; }
+.modal-backdrop.leaving .modal { animation: modal-out 180ms ease-in forwards; }
+.menu-pop { transform-origin: top right; animation: menu-down 170ms var(--ease-out); }
+.menu-pop.agent-picker { transform-origin: bottom left; animation-name: menu-up; }
+.toast { animation: toast-in 340ms var(--ease-out); }
+.toast.leaving { animation: toast-out 200ms ease-in forwards; }
+.selbar { animation: enter-up 300ms var(--ease-out) backwards; }
+
+/* Press feedback and small confirmations ------------------------------------------ */
+.btn { transition: background var(--t), color var(--t), border-color var(--t), opacity var(--t), box-shadow var(--t), transform 140ms var(--ease-out); }
+.btn:active:not(:disabled), .tool-btn:active, .key:active:not(:disabled), .composer-tool:active:not(:disabled), .tab-add:active,
+.row-btn:active:not(:disabled), .tabs [role="tab"]:active { transform: scale(0.96); }
+.tool-btn, .key, .row-btn, .tab-add { transition: background var(--t), color var(--t), transform 140ms var(--ease-out); }
+.tabs [role="tab"] { transition: color var(--t), background var(--t), transform 140ms var(--ease-out); }
+.fab-settings { transition: color var(--t), transform 220ms var(--ease-spring), box-shadow var(--t); }
+.fab-settings:hover { transform: translateY(-2px); }
+.fab-settings:active { transform: scale(0.94); }
+.tool-badge, .tab-count.tone-ai, .dot-ai, .fab-settings .dot { animation: pop-in 380ms var(--ease-spring) backwards; }
+.switch span { transition: transform 280ms var(--ease-spring); }
+.flow-add button { transition: opacity var(--t), transform 200ms var(--ease-spring), background var(--t); }
+.flow-add button:hover { transform: scale(1.2); }
+.agent-template-main strong, .chat-suggest strong { transition: color var(--t); }

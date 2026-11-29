@@ -1,0 +1,29 @@
+{
+  "id": "xhs.compose",
+  "title": "小红书笔记编辑页",
+  "foreground": {
+    "packageName": "com.xingin.xhs",
+    "activityClass": "CapaPostNotePlatformActivity"
+  },
+  "fields": {
+    "classNameSuffix": "EditText",
+    "count": 2,
+    "order": "top-to-bottom",
+    "roleIndexes": { "title": 0, "body": 1 },
+    "uniqueRule": "exactly-two-non-overlapping"
+  },
+  "composeAnchors": ["advanced", "declaration", "publish"],
+  "controls": {
+    "declaration": { "labels": ["笔记内容声明"], "uniqueRule": "exactly-one-live-control" },
+    "draft": {
+      "labels": ["存草稿"],
+      "uniqueRule": "exactly-one-live-clickable-control",
+      "region": { "minTopRatio": 0.8, "maxRightRatio": 0.5 }
+    },
+    "cover": { "labels": ["选封面", "编辑封面", "设置封面"], "uniqueRule": "exactly-one-live-control" },
+    "topic": { "labels": ["话题"], "uniqueRule": "exactly-one-live-control" },
+    "component": { "labels": ["添加组件"], "uniqueRule": "exactly-one-live-control" },
+    "advanced": { "labels": ["高级选项"], "uniqueRule": "exactly-one-live-control" },
+    "publish": { "labels": ["发布笔记"], "action": "forbidden" }
+  }
+}

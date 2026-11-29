@@ -1,0 +1,57 @@
+MIT Non-Commercial License (MIT-NC)
+
+Copyright (c) 2026 AgenMobi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software for Non-Commercial Use Only, including without limitation the
+rights to use, copy, modify, merge, publish, and distribute copies of the
+Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+1. Non-Commercial Use Only:
+   The Software and any derivative works may only be used for personal
+   learning, research, education, evaluation, or other non-commercial
+   purposes.
+
+2. Commercial Use Restriction:
+   Without prior written permission from the copyright holder(s), you may NOT
+   use the Software or any derivative works, in whole or in part, for any
+   direct or indirect commercial purpose. Prohibited commercial uses include,
+   but are not limited to:
+   (a) Selling, licensing, renting, leasing, or sublicensing the Software or
+       any modified version thereof;
+   (b) Providing the Software as a paid or commercial SaaS, cloud-hosted
+       service, managed automation service, or commercial API endpoint;
+   (c) Integrating or bundling the Software into any commercial product,
+       paid solution, or revenue-generating service;
+   (d) Deploying or operating the Software in commercial production
+       operations, for-profit studios, agencies, or business workflows.
+
+3. Notice Preservation:
+   The above copyright notice, this permission notice, and the commercial use
+   restriction shall be included in all copies or substantial portions of the
+   Software.
+
+4. Third-Party Components:
+   Third-party libraries, binaries, and components included in or referenced
+   by this repository (such as scrcpy, Tango ADB, native-bluetooth third-party
+   code, and npm dependencies) remain subject to their own respective
+   open-source licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+中文参考说明（本协议以英文正文为正式法律依据）：
+
+本项目采用 MIT 非商用协议（MIT Non-Commercial License）开源：
+- 允许个人学习、技术研究、教育教学及非营利性测试评估，可免费使用、复制、修改和分发本软件及衍生作品（须保留上述版权与协议声明）。
+- 未经版权持有人事先书面许可，禁止将本软件或其任何衍生作品用于任何直接或间接的商业用途，包括但不限于：销售、出租、商业化 SaaS / 云托管服务、集成进收费产品或服务，以及用于营利性工作室、机构或企业的商业生产运营。
+- 仓库中包含或引用的第三方开源组件分别遵循其各自原有的开源协议。

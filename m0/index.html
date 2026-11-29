@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgenMobi · M0</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #14171a; color: #ecf0f2; font: 14px system-ui, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 12px 14px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; background: #22272b; }
+  button, input { border: 1px solid #4b565d; border-radius: 5px; padding: 6px 8px; background: #282e33; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .45; }
+  main { flex: 1; min-height: 0; padding: 12px; display: grid; place-items: center; }
+  canvas { width: 100%; height: 100%; object-fit: contain; min-height: 0; cursor: crosshair; }
+  footer { padding: 8px 14px; min-height: 36px; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+  <header>
+    <strong id="device">AgenMobi · M0</strong>
+    <button id="grant">允许 AI</button>
+    <button id="takeover">人工接管</button>
+    <button id="screenshot">保存截图</button>
+    <button id="push">发送测试图</button>
+    <button id="resync">重同步画面</button>
+    <input id="text" aria-label="粘贴文本" value="AgenMobi 中文粘贴验证">
+    <button id="paste">粘贴到手机</button>
+  </header>
+  <main><canvas id="screen" width="1" height="1" aria-label="安卓屏幕"></canvas></main>
+  <footer id="status" role="status"></footer>
+  <script type="module" src="../.m0/renderer.js"></script>
+</body>
+</html>

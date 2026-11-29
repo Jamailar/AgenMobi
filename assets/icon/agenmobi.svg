@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2A2F"/>
+      <stop offset="1" stop-color="#141416"/>
+    </linearGradient>
+    <!-- Cut the spark's clearance out of the phone so it reads on any background. -->
+    <mask id="cut">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <circle cx="648" cy="318" r="112" fill="#000"/>
+    </mask>
+  </defs>
+  <!-- macOS icon grid: 824px body inside 1024 canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+  <g mask="url(#cut)">
+    <rect x="352" y="262" width="296" height="528" rx="62" fill="none" stroke="#F4F4F6" stroke-width="40"/>
+    <rect x="458" y="712" width="84" height="16" rx="8" fill="#F4F4F6" fill-opacity="0.5"/>
+  </g>
+  <path d="M648 224 C661 285 681 305 742 318 C681 331 661 351 648 412 C635 351 615 331 554 318 C615 305 635 285 648 224 Z" fill="#7B84FF"/>
+</svg>
