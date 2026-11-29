@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppContext, useApp, type AppApi } from './app-context';
 import { BrandMark } from './icons';
 import { Button, Confirm, Modal, ToastProvider, useToast } from './ui';
-import { jobName, messageOf } from './text';
+import { jobKindLabel, messageOf } from './text';
+import { I18nProvider, useLocale } from './i18n';
 import type { AiTab, AppState, JobKind, Page, PlatformId, SettingsTab, VideoEvent } from './types';
 import { DevicesPage } from './pages/Wall';
 import { DetailPage } from './pages/Detail';
@@ -21,7 +22,7 @@ import { BalanceQuerySheet } from './sheets/BalanceQuery';
 if (navigator.platform.toLowerCase().includes('mac')) document.documentElement.classList.add('mac');
 
 export function Root() {
-  return <ToastProvider><Shell /></ToastProvider>;
+  return <I18nProvider><ToastProvider><Shell /></ToastProvider></I18nProvider>;
 }
 
 type Dialog =
@@ -37,6 +38,7 @@ type Dialog =
   | { kind: 'balance-query' };
 
 function Shell() {
+  const { t } = useLocale();
   const toast = useToast();
   const [state, setState] = useState<AppState>();
   const [loadError, setLoadError] = useState('');
@@ -89,8 +91,9 @@ function Shell() {
       if (previous?.get(job.id) && !active) {
         const ok = job.targets.filter(target => target.status === 'succeeded').length;
         const total = job.targets.length;
-        if (ok === total) toast.success(`${jobName[job.kind]}完成`, `${total} 台全部成功`);
-        else toast.push({ tone: 'warn', title: `${jobName[job.kind]}：${ok}/${total} 台成功`, detail: '在「工作流 → 记录」中查看原因或重试' });
+        const kindText = jobKindLabel(job.kind);
+        if (ok === total) toast.success(t('job.completedTitle', { kind: kindText }), t('job.completedAllOk', { total }));
+        else toast.push({ tone: 'warn', title: t('job.partialTitle', { kind: kindText, ok, total }), detail: t('job.partialDetail') });
       }
     }
     jobStatus.current = next;
@@ -113,8 +116,8 @@ function Shell() {
       kind === 'screenshot' ? undefined : { kind });
     if (!choice) return;
     const result = await run('runJob', { kind, deviceIds, selectionId: choice.selectionId });
-    if (result !== undefined) toast.push({ tone: 'info', title: `${jobName[kind]} · ${deviceIds.length} 台`, detail: '进度见「工作流 → 记录」' });
-  }, [run, toast]);
+    if (result !== undefined) toast.push({ tone: 'info', title: t('job.startedTitle', { kind: jobKindLabel(kind), count: deviceIds.length }), detail: t('job.startedDetail') });
+  }, [run, toast, t]);
 
   const api = useMemo<AppApi | null>(() => state ? {
     state, ports, page, selected, run, startJob, aiTab, settingsTab,
@@ -149,7 +152,7 @@ function Shell() {
 
   if (!api || !state) return <div className="startup">
     <BrandMark size={48} />
-    {loadError ? <p className="text-danger">{loadError}</p> : <p>正在读取设备…</p>}
+    {loadError ? <p className="text-danger">{loadError}</p> : <p>{t('app.loadingDevices')}</p>}
   </div>;
 
   const focus = state.devices.find(device => device.id === state.focusedId);
@@ -162,11 +165,11 @@ function Shell() {
       <div className="main">
         {session && <div className="sync-strip drag" role="status">
           <span className="dot dot-live" />
-          <span>正在同步操作 <strong>{session.memberIds.length}</strong> 台 · 主控 {leader?.name ?? '—'}</span>
-          {Object.keys(session.excluded).length > 0 && <span className="muted">· {Object.keys(session.excluded).length} 台已退出</span>}
+          <span>{t('app.syncStrip', { count: session.memberIds.length, leader: leader?.name ?? '—' })}</span>
+          {Object.keys(session.excluded).length > 0 && <span className="muted">{t('app.syncExcluded', { count: Object.keys(session.excluded).length })}</span>}
           <span className="grow" />
-          {leader && state.focusedId !== leader.id && <Button size="sm" variant="ghost" onClick={() => void run('focus', { deviceId: leader.id })}>打开主控</Button>}
-          <Button size="sm" variant="secondary" onClick={() => void run('stopGroup', undefined, '已停止同步')}>停止</Button>
+          {leader && state.focusedId !== leader.id && <Button size="sm" variant="ghost" onClick={() => void run('focus', { deviceId: leader.id })}>{t('app.openLeader')}</Button>}
+          <Button size="sm" variant="secondary" onClick={() => void run('stopGroup', undefined, t('app.syncStopped'))}>{t('common.stop')}</Button>
         </div>}
         {focus ? <DetailPage key={focus.id} device={focus} /> : airplayFocus ? <AirplayDetail key={airplayFocus.id} device={airplayFocus} /> : page === 'devices' ? <DevicesPage /> : page === 'accounts' ? <AccountsPage />
           : page === 'ai' ? <AiPage /> : <SettingsPage />}
@@ -185,18 +188,19 @@ function Shell() {
     {dialog?.kind === 'forget' && (() => {
       const device = state.devices.find(item => item.id === dialog.deviceId);
       const iphone = state.airplayDevices.find(item => item.id === dialog.deviceId);
-      if (iphone) return <Confirm title={`移除「${iphone.name}」？`} danger confirmLabel="移除" onClose={closeDialog}
-        body={<p>会停止投屏，并删除这张卡的蓝牙绑定、AI 对话和定时任务。</p>}
-        onConfirm={() => run('removeAirplay', { id: iphone.id }, '已移除')} />;
+      if (iphone) return <Confirm title={t('app.removeAirplayTitle', { name: iphone.name })} danger confirmLabel={t('common.remove')} onClose={closeDialog}
+        body={<p>{t('app.removeAirplayBody')}</p>}
+        onConfirm={() => run('removeAirplay', { id: iphone.id }, t('app.removed'))} />;
       const connected = device?.status === 'online';
-      return <Confirm title={`移除「${device?.name ?? '该设备'}」？`} danger confirmLabel={connected ? '断开并移除' : '移除'} onClose={closeDialog}
-        body={<p>{connected ? '会先断开这台手机的 Wi‑Fi 调试连接。' : ''}它会从设备列表和所有分组中消失，AI 对话和定时任务一并删除；登记的账号保留为「未绑定设备」。手机下次连接时会作为新设备出现。</p>}
-        onConfirm={() => run('forget', { deviceId: dialog.deviceId }, '已移除')} />;
+      return <Confirm title={t('app.removeDeviceTitle', { name: device?.name ?? t('common.unknownDevice') })} danger confirmLabel={connected ? t('app.disconnectAndRemove') : t('common.remove')} onClose={closeDialog}
+        body={<p>{connected ? t('app.removeDeviceDisconnect') : ''}{t('app.removeDeviceBody')}</p>}
+        onConfirm={() => run('forget', { deviceId: dialog.deviceId }, t('app.removed'))} />;
     })()}
   </AppContext.Provider>;
 }
 
 function RenameDialog({ deviceId, onClose }: { deviceId: string; onClose: () => void }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const device = state.devices.find(item => item.id === deviceId) ?? state.airplayDevices.find(item => item.id === deviceId);
@@ -210,15 +214,15 @@ function RenameDialog({ deviceId, onClose }: { deviceId: string; onClose: () => 
     try {
       if (iphone) {
         const result = await window.agenmobi.invoke<{ restartRequired?: boolean }>('renameAirplay', { id: deviceId, name: value });
-        if (result?.restartRequired) toast.push({ tone: 'info', title: '已重命名', detail: '重新开始投屏后，iPhone 的屏幕镜像列表里会显示新名称' });
+        if (result?.restartRequired) toast.push({ tone: 'info', title: t('app.renamedTitle'), detail: t('app.renamedAirplayDetail') });
       } else await window.agenmobi.invoke('rename', { deviceId, name: value });
       onClose();
     } catch (error) { toast.error(error); } finally { setBusy(false); }
   };
-  return <Modal title="重命名" onClose={onClose} width={360}
-    footer={<><Button variant="ghost" onClick={onClose}>取消</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void submit()}>保存</Button></>}>
+  return <Modal title={t('app.renameTitle')} onClose={onClose} width={360}
+    footer={<><Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button><Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void submit()}>{t('common.save')}</Button></>}>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <input aria-label="设备名称" value={name} maxLength={iphone ? 40 : 60} onChange={event => setName(event.target.value)} onFocus={event => event.target.select()} />
+      <input aria-label={t('app.deviceNameLabel')} value={name} maxLength={iphone ? 40 : 60} onChange={event => setName(event.target.value)} onFocus={event => event.target.select()} />
     </form>
   </Modal>;
 }

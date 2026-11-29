@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { z } from 'zod';
-import { device as deviceFields, deviceKey, fault, id, ids, packageName, pixel, publishFields, publishTools, text, tools as mcpTools, workflowTools } from '../shared/contracts.mjs';
+import { device as deviceFields, deviceKey, fault, id, ids, localeSchema, packageName, pixel, publishFields, publishTools, text, tools as mcpTools, workflowTools } from '../shared/contracts.mjs';
 import { connectDevice, listLaunchableApps, pairDevice, runAdb, watchDevices } from './adb.mjs';
 import { openStore } from './store.mjs';
 import { createRegistry, runtime } from './registry.mjs';
@@ -84,6 +84,7 @@ let workflowApiError;
 let broadcast;
 let orientationTimer;
 let closing = false;
+let uiLocale = app.getLocale().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
 const selections = new Map();
 
 const shape = fields => z.object(fields).strict();
@@ -98,6 +99,7 @@ const kind = z.enum(['pictures', 'install', 'launch', 'screenshot']);
 const jobErrorMessage = error => typeof error === 'string' ? error : error?.message;
 const commands = {
   state: shape({}),
+  setLocale: shape({ locale: localeSchema }),
   addAirplay: shape({ name: z.string().trim().min(1).max(40) }),
   removeAirplay: shape({ id: airplaySlotId }),
   renameAirplay: shape({ id: airplaySlotId, name: z.string().trim().min(1).max(40) }),
@@ -309,10 +311,15 @@ async function readApps(device) {
 async function pickSelection(selectionKind) {
   const directory = selectionKind === 'screenshot';
   const install = selectionKind === 'install';
+  const zh = uiLocale === 'zh-CN';
+  const title = directory ? (zh ? '选择截图保存目录' : 'Select Screenshot Folder')
+    : install ? (zh ? '选择 APK' : 'Select APK')
+      : selectionKind === 'attachments' ? (zh ? '选择附件' : 'Select Attachments')
+        : (zh ? '选择图片' : 'Select Images');
   const result = await dialog.showOpenDialog(window, {
-    title: directory ? '选择截图保存目录' : install ? '选择 APK' : selectionKind === 'attachments' ? '选择附件' : '选择图片',
+    title,
     properties: directory ? ['openDirectory', 'createDirectory'] : install ? ['openFile'] : ['openFile', 'multiSelections'],
-    ...(directory || selectionKind === 'attachments' ? {} : { filters: [{ name: install ? 'Android APK' : '图片', extensions: install ? ['apk'] : ['png', 'jpg', 'jpeg', 'webp'] }] }),
+    ...(directory || selectionKind === 'attachments' ? {} : { filters: [{ name: install ? 'Android APK' : (zh ? '图片' : 'Images'), extensions: install ? ['apk'] : ['png', 'jpg', 'jpeg', 'webp'] }] }),
   });
   if (result.canceled) return null;
   if (result.filePaths.length > 64) throw fault('INVALID_ARGUMENT', '每个任务最多选择 64 个文件');
@@ -440,6 +447,9 @@ async function invoke(name, input) {
   const args = parsed.data;
   switch (name) {
     case 'state': return state();
+    case 'setLocale':
+      uiLocale = args.locale;
+      return;
     case 'addAirplay':
     case 'removeAirplay':
     case 'renameAirplay':
@@ -471,7 +481,7 @@ async function invoke(name, input) {
       return wirelessReconnect.reconnect(device);
     }
     case 'setAdbPath': {
-      const result = await dialog.showOpenDialog(window, { title: '选择 adb 可执行文件', properties: ['openFile'] });
+      const result = await dialog.showOpenDialog(window, { title: uiLocale === 'zh-CN' ? '选择 adb 可执行文件' : 'Select adb executable', properties: ['openFile'] });
       if (result.canceled) return null;
       const [path] = result.filePaths;
       if (basename(path) !== 'adb' || !await executable([path])) throw fault('INVALID_ARGUMENT', '请选择 Platform Tools 中的 adb');

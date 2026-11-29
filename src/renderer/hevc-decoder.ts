@@ -1,5 +1,6 @@
 // Decodes the iPhone screen stream (HEVC, hvcC-framed access units) with WebCodecs
 // and paints each frame onto the device canvas.
+import { t } from './i18n';
 
 interface HevcConfiguration {
   type: 'configuration';
@@ -50,7 +51,7 @@ export class HevcCanvasDecoder {
         codedWidth: packet.width, codedHeight: packet.height,
       };
       const support = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
-      if (!support.supported) throw new Error('当前系统无法解码 iPhone 的 HEVC 画面');
+      if (!support.supported) throw new Error(t('airplay.hevcUnsupported'));
       this.config = config;
       this.width = packet.width;
       this.height = packet.height;

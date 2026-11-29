@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useApp } from '../app-context';
+import { useLocale } from '../i18n';
 import { Button, Confirm, Modal, useToast } from '../ui';
-import { deviceSubtitle, statusText } from '../text';
+import { deviceSubtitle, statusLabel } from '../text';
 
 export function GroupEditor({ groupId, initialIds, onClose }: { groupId?: string; initialIds?: string[]; onClose: () => void }) {
+  const { t } = useLocale();
   const { state, run } = useApp();
   const toast = useToast();
   const existing = state.groups.find(group => group.id === groupId);
@@ -21,31 +23,32 @@ export function GroupEditor({ groupId, initialIds, onClose }: { groupId?: string
       onClose();
     } catch (error) { toast.error(error); } finally { setBusy(false); }
   };
-  if (confirmDelete && existing) return <Confirm title={`删除分组「${existing.name}」？`} danger confirmLabel="删除"
-    body={<p>只删除分组，设备不受影响。</p>} onClose={onClose} onConfirm={() => run('deleteGroup', { groupId: existing.id })} />;
-  return <Modal title={groupId ? '编辑分组' : '新建分组'} onClose={onClose} width={420}
+  if (confirmDelete && existing) return <Confirm title={t('group.deleteTitle', { name: existing.name })} danger confirmLabel={t('common.delete')}
+    body={<p>{t('group.deleteBody')}</p>} onClose={onClose} onConfirm={() => run('deleteGroup', { groupId: existing.id })} />;
+  return <Modal title={groupId ? t('group.editTitle') : t('group.newTitle')} onClose={onClose} width={420}
     footer={<>
-      {groupId && <Button variant="ghost" className="danger-text" onClick={() => setConfirmDelete(true)}>删除分组</Button>}
+      {groupId && <Button variant="ghost" className="danger-text" onClick={() => setConfirmDelete(true)}>{t('group.deleteBtn')}</Button>}
       <span className="grow" />
-      <Button variant="ghost" onClick={onClose}>取消</Button>
-      <Button variant="primary" loading={busy} disabled={!name.trim() || !members.length} onClick={() => void save()}>保存</Button>
+      <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" loading={busy} disabled={!name.trim() || !members.length} onClick={() => void save()}>{t('common.save')}</Button>
     </>}>
-    <input aria-label="分组名称" value={name} maxLength={60} placeholder="分组名称" onChange={event => setName(event.target.value)}
+    <input aria-label={t('group.nameAria')} value={name} maxLength={60} placeholder={t('group.namePlaceholder')} onChange={event => setName(event.target.value)}
       onKeyDown={event => { if (event.key === 'Enter') void save(); }} />
-    <div className="pick-list" role="group" aria-label="成员">
+    <div className="pick-list" role="group" aria-label={t('group.membersAria')}>
       {devices.map(device => <label key={device.id} className={members.includes(device.id) ? 'on' : ''}>
         <input type="checkbox" checked={members.includes(device.id)} onChange={() => toggle(device.id)} />
         <span className="grow">{device.name}</span>
-        <small>{device.status === 'online' ? deviceSubtitle(device) : statusText[device.status]}</small>
+        <small>{device.status === 'online' ? deviceSubtitle(device) : statusLabel(device.status)}</small>
       </label>)}
-      {!devices.length && <p className="muted pad">还没有设备</p>}
+      {!devices.length && <p className="muted pad">{t('group.noDevices')}</p>}
     </div>
-    <p className="hint">{members.length} 台</p>
+    <p className="hint">{t('group.memberCount', { count: members.length })}</p>
   </Modal>;
 }
 
 /** Choose the device the person will operate; the others follow it. */
 export function SyncSheet({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const group = state.groups.find(item => item.id === groupId);
@@ -58,19 +61,19 @@ export function SyncSheet({ groupId, onClose }: { groupId: string; onClose: () =
     try {
       await window.agenmobi.invoke('startGroup', { groupId, leaderId });
       onClose();
-    } catch (error) { toast.error(error, '无法开始同步'); } finally { setBusy(false); }
+    } catch (error) { toast.error(error, t('group.cannotStartSync')); } finally { setBusy(false); }
   };
-  return <Modal title="同步操作" subtitle="你在主控设备上的点击、滑动和按键，会同时作用于其余设备。适合界面布局一致的页面。" onClose={onClose} width={420}
-    footer={<><Button variant="ghost" onClick={onClose}>取消</Button>
-      <Button variant="primary" loading={busy} disabled={!leaderId || online.length < 2} onClick={() => void start()}>开始同步</Button></>}>
-    <p className="label">选择主控</p>
-    <div className="pick-list" role="radiogroup" aria-label="主控设备">
+  return <Modal title={t('group.syncTitle')} subtitle={t('group.syncSubtitle')} onClose={onClose} width={420}
+    footer={<><Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" loading={busy} disabled={!leaderId || online.length < 2} onClick={() => void start()}>{t('group.startSync')}</Button></>}>
+    <p className="label">{t('group.chooseLeader')}</p>
+    <div className="pick-list" role="radiogroup" aria-label={t('group.leaderAria')}>
       {online.map(device => <label key={device.id} className={leaderId === device.id ? 'on' : ''}>
         <input type="radio" name="leader" checked={leaderId === device.id} onChange={() => setLeaderId(device.id)} />
         <span className="grow">{device.name}</span>
-        <small>{leaderId === device.id ? '主控' : '跟随'}</small>
+        <small>{leaderId === device.id ? t('group.roleLeader') : t('group.roleFollower')}</small>
       </label>)}
     </div>
-    {group && online.length < group.deviceIds.length && <p className="hint">{group.deviceIds.length - online.length} 台离线，不会参与。</p>}
+    {group && online.length < group.deviceIds.length && <p className="hint">{t('group.offlineExcluded', { count: group.deviceIds.length - online.length })}</p>}
   </Modal>;
 }

@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useApp } from '../app-context';
+import { getLocale, useLocale } from '../i18n';
 import { Confirm, Menu, Switch, useToast } from '../ui';
 import type { AgentPromptTemplate, AgentSchedule } from '../types';
-import { cadenceText, deviceName, runStatusText, runTone, shortDateTime } from './shared';
+import { cadenceText, deviceName, runStatusLabel, runTone, shortDateTime } from './shared';
 
 export function sortTemplates(templates: AgentPromptTemplate[]) {
+  const loc = getLocale();
   return [...templates].sort((a, b) => Number(b.pinned) - Number(a.pinned)
-    || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.name.localeCompare(b.name, 'zh-CN'));
+    || (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '') || a.name.localeCompare(b.name, loc));
 }
 
 export function ScheduleList({ schedules, onEdit, showDevice = true }: {
@@ -14,6 +16,7 @@ export function ScheduleList({ schedules, onEdit, showDevice = true }: {
   onEdit: (schedule: AgentSchedule) => void;
   showDevice?: boolean;
 }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
@@ -31,35 +34,34 @@ export function ScheduleList({ schedules, onEdit, showDevice = true }: {
   };
   const runNow = async (schedule: AgentSchedule) => {
     setBusy(schedule.id);
-    try { await window.agenmobi.invoke('runAgentScheduleNow', { id: schedule.id }); toast.success('已开始执行'); }
-    catch (error) { toast.error(error, '未能执行'); } finally { setBusy(null); }
+    try { await window.agenmobi.invoke('runAgentScheduleNow', { id: schedule.id }); toast.success(t('lists.startedNow')); }
+    catch (error) { toast.error(error, t('lists.couldNotStart')); } finally { setBusy(null); }
   };
   return <>
     <ul className="list">{schedules.map(schedule => {
       const template = templateOf(schedule);
       return <li key={schedule.id} className={`agent-schedule${schedule.enabled ? '' : ' off'}`}>
-        <Switch checked={schedule.enabled} label={schedule.enabled ? '停用' : '启用'} disabled={busy === schedule.id} onChange={() => void toggle(schedule)} />
+        <Switch checked={schedule.enabled} label={schedule.enabled ? t('lists.disable') : t('lists.enable')} disabled={busy === schedule.id} onChange={() => void toggle(schedule)} />
         <div className="grow agent-row-text">
-          <strong>{template?.name ?? '已删除的工作流'}</strong>
+          <strong>{template?.name ?? t('lists.deletedWorkflow')}</strong>
           <span className="hint">{showDevice ? `${deviceName(state, schedule.deviceId)} · ` : ''}{cadenceText(schedule)}
-            {schedule.enabled && schedule.nextRunAt ? ` · 下次 ${shortDateTime(schedule.nextRunAt)}` : !schedule.enabled ? ' · 已停用' : ''}</span>
+            {schedule.enabled && schedule.nextRunAt ? t('lists.nextRun', { time: shortDateTime(schedule.nextRunAt) }) : !schedule.enabled ? t('lists.disabled') : ''}</span>
           {schedule.lastStatus && <span className="agent-row-message" title={schedule.lastMessage}>
-            <span className={runTone(schedule.lastStatus)}>{runStatusText[schedule.lastStatus]}</span>
+            <span className={runTone(schedule.lastStatus)}>{runStatusLabel(schedule.lastStatus)}</span>
             {schedule.lastRunAt ? ` · ${shortDateTime(schedule.lastRunAt)}` : ''}{schedule.lastMessage && schedule.lastStatus !== 'running' ? ` · ${schedule.lastMessage}` : ''}</span>}
         </div>
         <Menu items={[
-          { label: '立即执行一次', icon: 'send', disabled: busy === schedule.id || schedule.lastStatus === 'running' || !state.agent.ready, onSelect: () => void runNow(schedule) },
-          { label: '编辑', icon: 'edit', onSelect: () => onEdit(schedule) },
-          { label: '删除', icon: 'trash', danger: true, onSelect: () => setDeleting(schedule) },
+          { label: t('lists.runOnceNow'), icon: 'send', disabled: busy === schedule.id || schedule.lastStatus === 'running' || !state.agent.ready, onSelect: () => void runNow(schedule) },
+          { label: t('common.edit'), icon: 'edit', onSelect: () => onEdit(schedule) },
+          { label: t('common.delete'), icon: 'trash', danger: true, onSelect: () => setDeleting(schedule) },
         ]} />
       </li>;
     })}</ul>
-    {deleting && <Confirm title="删除定时任务？" danger confirmLabel="删除" onClose={() => setDeleting(null)}
-      body={<p>「{templateOf(deleting)?.name ?? '已删除的工作流'}」在 {deviceName(state, deleting.deviceId)} 上的计划将不再执行。</p>}
+    {deleting && <Confirm title={t('lists.deleteScheduleTitle')} danger confirmLabel={t('common.delete')} onClose={() => setDeleting(null)}
+      body={<p>{t('lists.deleteScheduleBody', { workflow: templateOf(deleting)?.name ?? t('lists.deletedWorkflow'), device: deviceName(state, deleting.deviceId) })}</p>}
       onConfirm={async () => {
-        try { await window.agenmobi.invoke('deleteAgentSchedule', { id: deleting.id }); toast.success('已删除定时任务'); }
+        try { await window.agenmobi.invoke('deleteAgentSchedule', { id: deleting.id }); toast.success(t('lists.deletedScheduleToast')); }
         catch (error) { toast.error(error); }
       }} />}
   </>;
 }
-

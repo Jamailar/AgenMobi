@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../app-context';
+import { translatePlatformName, useLocale } from '../i18n';
 import { Button, Confirm, Modal, useToast } from '../ui';
 import { PlatformIcon } from '../platform-icons';
 import { platforms, platformOf } from '../../shared/platforms.mjs';
@@ -10,6 +11,7 @@ import { AccountPlatformSheet } from './AccountPlatform';
 /** Add or edit one platform account. */
 export function AccountSheet({ accountId, preset, deleting, onClose }:
   { accountId?: string; preset?: { platform?: PlatformId; deviceId?: string }; deleting?: boolean; onClose: () => void }) {
+  const { t } = useLocale();
   const { state, run } = useApp();
   const toast = useToast();
   const existing = state.accounts.find(account => account.id === accountId);
@@ -35,7 +37,7 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
       const profile = await window.agenmobi.invoke<{ handle: string; name: string }>('readAppAccount', { deviceId, platform });
       setHandle(profile.handle);
       if (profile.name) setName(profile.name);
-    } catch (error) { toast.error(error, '没有读到账号'); } finally { setReading(false); }
+    } catch (error) { toast.error(error, t('accountSheet.readFailed')); } finally { setReading(false); }
   };
 
   const save = async () => {
@@ -46,54 +48,59 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
         id: accountId, platform, handle: handle.trim(), name: name.trim(), deviceId: deviceId || null,
         simSlot: sims.some(sim => sim.slot === simSlot) ? simSlot : null, note: note.trim(),
       });
-      toast.success(accountId ? '已保存' : `已添加${platformOf(platform, state.customPlatforms).name}账号`);
+      const pf = platformOf(platform, state.customPlatforms);
+      const pfLabel = pf.id.startsWith('custom-') ? pf.name : translatePlatformName(pf.id, pf.name);
+      toast.success(accountId ? t('accountSheet.saved') : t('accountSheet.addedPlatform', { name: pfLabel }));
       onClose();
     } catch (error) { toast.error(error); } finally { setBusy(false); }
   };
 
-  if (confirmDelete && existing) return <Confirm title={`删除账号「${existing.handle}」？`} danger confirmLabel="删除"
-    body={<p>只删除 AgenMobi 里的这条记录，手机上的登录不受影响。</p>} onClose={onClose}
+  if (confirmDelete && existing) return <Confirm title={t('accountSheet.deleteTitle', { handle: existing.handle })} danger confirmLabel={t('common.delete')}
+    body={<p>{t('accountSheet.deleteBody')}</p>} onClose={onClose}
     onConfirm={() => run('deleteAccount', { accountId: existing.id })} />;
 
   if (addingPlatform) return <AccountPlatformSheet onClose={() => setAddingPlatform(false)} onSave={setPlatform} />;
 
-  return <Modal title={accountId ? '编辑账号' : '添加账号'} subtitle="记下这台手机上登录的是哪个号，之后可以按账号挑选手机发布内容。" onClose={onClose} width={500}
+  return <Modal title={accountId ? t('accountSheet.editTitle') : t('accountSheet.addTitle')} subtitle={t('accountSheet.subtitle')} onClose={onClose} width={500}
     footer={<>
-      {accountId && <Button variant="ghost" className="danger-text" onClick={() => setConfirmDelete(true)}>删除</Button>}
+      {accountId && <Button variant="ghost" className="danger-text" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</Button>}
       {canReadProfile && <Button variant="ghost" icon="scan" loading={reading}
         disabled={busy || device?.status !== 'online' || device.control !== 'human'} onClick={() => void readProfile()}>
-        {reading ? '正在读取主页…' : '从主页读取'}
+        {reading ? t('accountSheet.readingProfile') : t('accountSheet.readFromProfile')}
       </Button>}
       <span className="grow" />
-      <Button variant="ghost" onClick={onClose}>取消</Button>
-      <Button variant="primary" loading={busy} disabled={reading || !handle.trim()} onClick={() => void save()}>保存</Button>
+      <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" loading={busy} disabled={reading || !handle.trim()} onClick={() => void save()}>{t('common.save')}</Button>
     </>}>
-    <div className="pf-picker" role="radiogroup" aria-label="平台">
-      {[...platforms, ...state.customPlatforms].map(item => <button key={item.id} type="button" role="radio" aria-checked={platform === item.id}
-        className={platform === item.id ? 'on' : ''} disabled={reading} onClick={() => setPlatform(item.id)} title={item.name}>
-        <PlatformIcon platform={item.id} size={28} />
-        <span>{item.name}</span>
-      </button>)}
+    <div className="pf-picker" role="radiogroup" aria-label={t('accountSheet.platformsAria')}>
+      {[...platforms, ...state.customPlatforms].map(item => {
+        const label = item.id.startsWith('custom-') ? item.name : translatePlatformName(item.id, item.name);
+        return <button key={item.id} type="button" role="radio" aria-checked={platform === item.id}
+          className={platform === item.id ? 'on' : ''} disabled={reading} onClick={() => setPlatform(item.id)} title={label}>
+          <PlatformIcon platform={item.id} size={28} />
+          <span>{label}</span>
+        </button>;
+      })}
     </div>
-    <Button size="sm" variant="ghost" icon="plus" className="self-start" disabled={busy || reading} onClick={() => setAddingPlatform(true)}>添加应用列</Button>
+    <Button size="sm" variant="ghost" icon="plus" className="self-start" disabled={busy || reading} onClick={() => setAddingPlatform(true)}>{t('table.addAppColumn')}</Button>
     <form className="fields" onSubmit={event => { event.preventDefault(); void save(); }}>
-      <label><span>账号</span>
-        <input value={handle} maxLength={120} data-autofocus disabled={reading} placeholder={platform === 'google' ? '邮箱' : '账号 ID、手机号或邮箱'}
+      <label><span>{t('accountSheet.labelHandle')}</span>
+        <input value={handle} maxLength={120} data-autofocus disabled={reading} placeholder={platform === 'google' ? t('accountSheet.placeholderEmail') : t('accountSheet.placeholderHandle')}
           onChange={event => setHandle(event.target.value)} /></label>
-      <label><span>昵称</span>
-        <input value={name} maxLength={60} disabled={reading} placeholder="选填" onChange={event => setName(event.target.value)} /></label>
-      <label><span>设备</span>
+      <label><span>{t('accountSheet.labelNickname')}</span>
+        <input value={name} maxLength={60} disabled={reading} placeholder={t('common.optional')} onChange={event => setName(event.target.value)} /></label>
+      <label><span>{t('accountSheet.labelDevice')}</span>
         <select value={deviceId} disabled={reading} onChange={event => { setDeviceId(event.target.value); setSimSlot(null); }}>
-          <option value="">暂不绑定</option>
+          <option value="">{t('accountSheet.unboundOption')}</option>
           {devices.map(device => <option key={device.id} value={device.id}>{device.name}</option>)}
         </select></label>
-      <label><span>注册卡</span>
+      <label><span>{t('accountSheet.labelSim')}</span>
         <select value={simSlot ?? ''} disabled={!sims.length} onChange={event => setSimSlot(event.target.value ? Number(event.target.value) : null)}>
-          <option value="">{sims.length ? '不指定' : '这台设备还没有登记 SIM 卡'}</option>
+          <option value="">{sims.length ? t('accountSheet.simAny') : t('accountSheet.simNone')}</option>
           {sims.map(sim => <option key={sim.slot} value={sim.slot}>{simText(sim)}</option>)}
         </select></label>
-      <label><span>备注</span>
-        <input value={note} maxLength={200} placeholder="选填，例如：美妆号、主号" onChange={event => setNote(event.target.value)} /></label>
+      <label><span>{t('accountSheet.labelNote')}</span>
+        <input value={note} maxLength={200} placeholder={t('accountSheet.notePlaceholder')} onChange={event => setNote(event.target.value)} /></label>
       <button type="submit" hidden />
     </form>
   </Modal>;
@@ -103,6 +110,7 @@ const blank = (slot: number): Sim => ({ slot, carrier: '', number: '', note: '' 
 
 /** Edit the SIM cards in a device. Slots without a card are simply left out. */
 export function SimSheet({ deviceId, onClose }: { deviceId: string; onClose: () => void }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const device = state.devices.find(item => item.id === deviceId);
@@ -141,25 +149,25 @@ export function SimSheet({ deviceId, onClose }: { deviceId: string; onClose: () 
         }
         return merged.length ? merged.sort((a, b) => a.slot - b.slot) : [blank(1)];
       });
-    } catch (error) { toast.error(error, '没有读到'); } finally { setScanning(false); }
+    } catch (error) { toast.error(error, t('simSheet.readFailed')); } finally { setScanning(false); }
   };
 
-  return <Modal title="SIM 卡" subtitle={android ? `${device.name} · 可读取系统提供的运营商和手机号` : device?.name} onClose={onClose} width={520}
+  return <Modal title={t('simSheet.title')} subtitle={android ? t('simSheet.subtitleAndroid', { name: device.name }) : device?.name} onClose={onClose} width={520}
     footer={<>
-      {android && <Button variant="ghost" icon="scan" loading={scanning} disabled={!online} title={online ? undefined : '设备不在线'} onClick={() => void scan()}>从手机读取</Button>}
+      {android && <Button variant="ghost" icon="scan" loading={scanning} disabled={!online} title={online ? undefined : t('simSheet.offlineTitle')} onClick={() => void scan()}>{t('table.scanDevice')}</Button>}
       <span className="grow" />
-      <Button variant="ghost" onClick={onClose}>取消</Button>
-      <Button variant="primary" loading={busy} onClick={() => void save()}>保存</Button>
+      <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
+      <Button variant="primary" loading={busy} onClick={() => void save()}>{t('common.save')}</Button>
     </>}>
     <div className="sim-list">
       {sims.map((sim, index) => <div key={sim.slot} className="sim-row">
-        <span className="sim-slot"><span className="muted">卡</span> {sim.slot}</span>
-        <input aria-label={`卡 ${sim.slot} 运营商`} value={sim.carrier} maxLength={40} placeholder="运营商" onChange={event => set(index, { carrier: event.target.value })} />
-        <input aria-label={`卡 ${sim.slot} 号码`} className="mono" value={sim.number} maxLength={32} placeholder="手机号" onChange={event => set(index, { number: event.target.value })} />
-        <input aria-label={`卡 ${sim.slot} 备注`} value={sim.note} maxLength={60} placeholder="备注" onChange={event => set(index, { note: event.target.value })} />
-        <Button size="sm" variant="ghost" icon="close" aria-label={`移除卡 ${sim.slot}`} onClick={() => setSims(current => current.filter((_, i) => i !== index))} />
+        <span className="sim-slot"><span className="muted">{t('simSheet.slotPrefix')}</span> {sim.slot}</span>
+        <input aria-label={t('simSheet.carrierAria', { slot: sim.slot })} value={sim.carrier} maxLength={40} placeholder={t('simSheet.carrierPlaceholder')} onChange={event => set(index, { carrier: event.target.value })} />
+        <input aria-label={t('simSheet.numberAria', { slot: sim.slot })} className="mono" value={sim.number} maxLength={32} placeholder={t('simSheet.numberPlaceholder')} onChange={event => set(index, { number: event.target.value })} />
+        <input aria-label={t('simSheet.noteAria', { slot: sim.slot })} value={sim.note} maxLength={60} placeholder={t('simSheet.notePlaceholder')} onChange={event => set(index, { note: event.target.value })} />
+        <Button size="sm" variant="ghost" icon="close" aria-label={t('simSheet.removeAria', { slot: sim.slot })} onClick={() => setSims(current => current.filter((_, i) => i !== index))} />
       </div>)}
     </div>
-    {nextSlot && <Button size="sm" variant="ghost" icon="plus" className="self-start" onClick={() => setSims(current => [...current, blank(nextSlot)])}>添加卡槽</Button>}
+    {nextSlot && <Button size="sm" variant="ghost" icon="plus" className="self-start" onClick={() => setSims(current => [...current, blank(nextSlot)])}>{t('simSheet.addSlot')}</Button>}
   </Modal>;
 }

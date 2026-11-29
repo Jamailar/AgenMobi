@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useApp } from '../app-context';
+import { useLocale } from '../i18n';
 import { Button, Empty, Modal, useToast } from '../ui';
 
 const all = 'all';
 
 export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const choices = state.devices.flatMap(device => {
@@ -30,11 +32,11 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
         });
       const failures = results.filter(result => result.error).map(result => {
         const target = targets.find(({ device, sim }) => device.id === result.deviceId && sim.slot === result.slot);
-        return `${target?.sim.number ?? 'SIM ' + result.slot} · ${result.error}`;
+        return `${target?.sim.number ?? t('common.slot', { slot: result.slot })} · ${result.error}`;
       });
       if (failures.length) setErrors(failures);
       const started = results.length - failures.length;
-      if (started) toast.success(`${started} 张卡正在查余额`, '收到回执后会更新设备表格');
+      if (started) toast.success(t('balance.startedToast', { count: started }), t('balance.startedDetail'));
       if (!failures.length) onClose();
     } catch (error) {
       toast.error(error);
@@ -43,13 +45,13 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
     }
   };
 
-  return <Modal title="查余额" width={480} onClose={onClose}>
+  return <Modal title={t('balance.title')} width={480} onClose={onClose}>
     {choices.length ? <form className="form" onSubmit={event => { event.preventDefault(); void query(); }}>
-      <label>手机号
+      <label>{t('balance.phoneNumber')}
         <select value={selected} disabled={starting} onChange={event => { setSelected(event.target.value); setErrors([]); }}>
-          <option value={all}>全部在线号码（{choices.length}）</option>
+          <option value={all}>{t('balance.allOnline', { count: choices.length })}</option>
           {choices.map(({ id, device, sim }) => <option key={id} value={id}>
-            {sim.number} · {device.name} / SIM {sim.slot}
+            {sim.number} · {device.name} / {t('common.slot', { slot: sim.slot })}
           </option>)}
         </select>
       </label>
@@ -57,11 +59,11 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
         {errors.map(error => <li key={error}>{error}</li>)}
       </ul>}
       <div className="row end">
-        <Button size="sm" variant="ghost" onClick={onClose}>关闭</Button>
-        <Button size="sm" variant="primary" type="submit" disabled={!targets.length} loading={starting}>后台查询</Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>{t('common.close')}</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={!targets.length} loading={starting}>{t('balance.submit')}</Button>
       </div>
-    </form> : <Empty icon="sim" title="暂无可查询的卡槽">
-      <p>连接已配对的安卓手机，并登记卡槽的手机号和运营商。</p>
+    </form> : <Empty icon="sim" title={t('balance.emptyTitle')}>
+      <p>{t('balance.emptyDesc')}</p>
     </Empty>}
   </Modal>;
 }

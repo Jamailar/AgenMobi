@@ -7,6 +7,7 @@ export function fault(code, message) {
 
 export const id = z.string().min(1).max(100);
 export const ids = z.array(id).max(64);
+export const localeSchema = z.enum(['en', 'zh-CN']);
 export const customPlatformId = z.string().regex(/^custom-[a-z0-9-]+$/).max(64);
 export const accountPlatformId = z.union([z.enum(platformIds), customPlatformId]);
 /** Keys an MCP agent may press. DELETE is Backspace (KEYCODE_DEL). */

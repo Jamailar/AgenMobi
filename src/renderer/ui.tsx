@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
 import { Icon, type IconName } from './icons';
+import { t, useLocale } from './i18n';
 import { messageOf } from './text';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'ai';
@@ -118,7 +119,7 @@ export function Modal({ title, subtitle, onClose, children, footer, width = 480 
     <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} style={{ width }}>
       <header className="modal-header">
         <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-        <Button variant="ghost" icon="close" aria-label="关闭" onClick={onClose} />
+        <Button variant="ghost" icon="close" aria-label={t('common.close')} onClick={onClose} />
       </header>
       <div className="modal-body">{children}</div>
       {footer && <footer className="modal-footer">{footer}</footer>}
@@ -136,7 +137,9 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   </div>;
 }
 
-export function Menu({ items, label = '更多操作' }: { items: { label: string; icon: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean }[]; label?: string }) {
+export function Menu({ items, label }: { items: { label: string; icon: IconName; onSelect: () => void; danger?: boolean; disabled?: boolean }[]; label?: string }) {
+  const { t } = useLocale();
+  const menuLabel = label ?? t('common.moreActions');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -148,7 +151,7 @@ export function Menu({ items, label = '更多操作' }: { items: { label: string
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key); };
   }, [open]);
   return <div className="menu" ref={ref}>
-    <Button variant="ghost" size="sm" icon="more" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)} />
+    <Button variant="ghost" size="sm" icon="more" aria-label={menuLabel} aria-expanded={open} onClick={() => setOpen(!open)} />
     {open && <div className="menu-pop" role="menu">
       {items.map(item => <button key={item.label} role="menuitem" type="button" disabled={item.disabled}
         className={item.danger ? 'danger' : ''} onClick={() => { setOpen(false); item.onSelect(); }}>
@@ -192,7 +195,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [dismiss]);
   const api = useRef<ToastApi>({
     push: toast => push(toast),
-    error: (error, title = '操作失败') => push({ tone: 'error', title, detail: messageOf(error) }),
+    error: (error, title) => push({ tone: 'error', title: title ?? t('common.actionFailed'), detail: messageOf(error) }),
     success: (title, detail) => push({ tone: 'success', title, detail }),
   });
   api.current.push = push;
@@ -203,7 +206,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toasts.map(toast => <div key={toast.id} className={`toast toast-${toast.tone}${toast.leaving ? ' leaving' : ''}`}>
         <Icon name={icons[toast.tone]} size={16} />
         <div><strong>{toast.title}</strong>{toast.detail && <p>{toast.detail}</p>}</div>
-        <button type="button" aria-label="关闭提示" onClick={() => dismiss(toast.id)}><Icon name="close" size={14} /></button>
+        <button type="button" aria-label={t('app.closeToastAria')} onClick={() => dismiss(toast.id)}><Icon name="close" size={14} /></button>
       </div>)}
     </div>
   </ToastContext.Provider>;
@@ -213,9 +216,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function Confirm({ title, body, confirmLabel, danger, onConfirm, onClose }:
   { title: string; body: ReactNode; confirmLabel: string; danger?: boolean; onConfirm: () => void | Promise<unknown>; onClose: () => void }) {
+  const { t } = useLocale();
   const [busy, setBusy] = useState(false);
   return <Modal title={title} onClose={onClose} width={400} footer={<>
-    <Button variant="ghost" onClick={onClose}>取消</Button>
+    <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
     <Button variant={danger ? 'danger' : 'primary'} loading={busy} data-autofocus onClick={async () => {
       setBusy(true);
       try { await onConfirm(); onClose(); } finally { setBusy(false); }

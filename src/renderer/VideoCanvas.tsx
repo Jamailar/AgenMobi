@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ScrcpyVideoCodecId } from '@yume-chan/scrcpy';
 import { BitmapVideoFrameRenderer, WebCodecsVideoDecoder } from '@yume-chan/scrcpy-decoder-webcodecs';
 import { HevcCanvasDecoder, isHevcPacket } from './hevc-decoder';
+import { useLocale } from './i18n';
 
 export interface VideoGeometry {
   width: number;
@@ -36,7 +37,9 @@ interface Props {
 const SCROLL_INTERVAL_MS = 45;
 const PIXELS_PER_NOTCH = 50;
 
-export function VideoCanvas({ port, interactive = false, onFocusInteract, onPointer, onScroll, onError, label, placeholder = '等待画面' }: Props) {
+export function VideoCanvas({ port, interactive = false, onFocusInteract, onPointer, onScroll, onError, label, placeholder }: Props) {
+  const { t } = useLocale();
+  const placeholderText = placeholder ?? t('detail.waitingScreen');
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const geometryRef = useRef<VideoGeometry | undefined>(undefined);
   const pointerRef = useRef<number | undefined>(undefined);
@@ -230,6 +233,6 @@ export function VideoCanvas({ port, interactive = false, onFocusInteract, onPoin
         lastPointRef.current = undefined;
       }}
     />
-    {!ready && <span className="video-placeholder">{port && <span className="spinner" aria-hidden="true" />}{placeholder}</span>}
+    {!ready && <span className="video-placeholder">{port && <span className="spinner" aria-hidden="true" />}{placeholderText}</span>}
   </div>;
 }

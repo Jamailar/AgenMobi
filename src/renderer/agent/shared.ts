@@ -1,16 +1,17 @@
+import { getLocale, t } from '../i18n';
 import type { AgentSchedule, AppState, DeviceAgentRun, DeviceAgentStatus } from '../types';
-import { statusText } from '../text';
+import { statusLabel } from '../text';
 
-export const runStatusText: Record<DeviceAgentStatus, string> = {
-  queued: '排队中', running: '执行中', succeeded: '已完成', blocked: '需要处理', failed: '失败', cancelled: '已取消', unknown: '待核对',
-};
+export function runStatusLabel(status: DeviceAgentStatus): string {
+  return t(`agentRun.status.${status}`);
+}
 
 export function runLabel(run: DeviceAgentRun) {
-  if (run.confirmation?.kind === 'question') return '等待补充';
-  if (run.confirmation?.kind === 'plan') return '等待批准';
-  if (run.confirmation?.kind === 'action') return '等待处理';
-  if (run.status === 'succeeded' && run.result?.effect === 'video_prepared') return '视频已准备';
-  return runStatusText[run.status];
+  if (run.confirmation?.kind === 'question') return t('agentRun.label.question');
+  if (run.confirmation?.kind === 'plan') return t('agentRun.label.plan');
+  if (run.confirmation?.kind === 'action') return t('agentRun.label.action');
+  if (run.status === 'succeeded' && run.result?.effect === 'video_prepared') return t('agentRun.label.videoPrepared');
+  return runStatusLabel(run.status);
 }
 
 export function runTone(status?: DeviceAgentStatus) {
@@ -21,19 +22,25 @@ export function runTone(status?: DeviceAgentStatus) {
   return 'muted';
 }
 
-export const sourceText: Record<DeviceAgentRun['source'], string> = { chat: '对话', schedule: '定时', batch: '批量', external: '外部触发' };
+export function sourceLabel(source: DeviceAgentRun['source']): string {
+  return t(`agentRun.source.${source}`);
+}
 
-export const weekdayNames = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+export function weekdayShort(day: number): string {
+  return t(`time.weekdayShort.${day as 0 | 1 | 2 | 3 | 4 | 5 | 6}`);
+}
+
 /** Monday-first order for pickers. */
 export const weekdayOrder = [1, 2, 3, 4, 5, 6, 0];
 
 export function cadenceText(schedule: Pick<AgentSchedule, 'frequency' | 'time' | 'weekdays'>) {
-  if (schedule.frequency === 'daily') return `每天 ${schedule.time}`;
+  if (schedule.frequency === 'daily') return t('time.daily', { time: schedule.time });
   const days = [...(schedule.weekdays ?? [])].sort((a, b) => weekdayOrder.indexOf(a) - weekdayOrder.indexOf(b));
-  if (days.length === 5 && days.every(day => day >= 1 && day <= 5)) return `工作日 ${schedule.time}`;
-  if (days.length === 2 && days.includes(0) && days.includes(6)) return `周末 ${schedule.time}`;
-  if (days.length === 7) return `每天 ${schedule.time}`;
-  return `每周${days.map(day => weekdayNames[day].slice(1)).join('、')} ${schedule.time}`;
+  if (days.length === 5 && days.every(day => day >= 1 && day <= 5)) return t('time.weekdays', { time: schedule.time });
+  if (days.length === 2 && days.includes(0) && days.includes(6)) return t('time.weekends', { time: schedule.time });
+  if (days.length === 7) return t('time.daily', { time: schedule.time });
+  const formatted = days.map(day => weekdayShort(day)).join(t('time.weekdaySep'));
+  return t('time.weekly', { days: formatted, time: schedule.time });
 }
 
 export function shortDateTime(value?: string) {
@@ -42,10 +49,11 @@ export function shortDateTime(value?: string) {
   if (Number.isNaN(date.getTime())) return '';
   const today = new Date();
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
-  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  if (date.toDateString() === today.toDateString()) return `今天 ${time}`;
-  if (date.toDateString() === tomorrow.toDateString()) return `明天 ${time}`;
-  return `${date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })} ${time}`;
+  const loc = getLocale();
+  const time = date.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+  if (date.toDateString() === today.toDateString()) return t('time.todayAt', { time });
+  if (date.toDateString() === tomorrow.toDateString()) return t('time.tomorrowAt', { time });
+  return `${date.toLocaleDateString(loc, { month: 'numeric', day: 'numeric' })} ${time}`;
 }
 
 export function isMac() { return navigator.platform.toLowerCase().includes('mac'); }
@@ -66,14 +74,14 @@ export function agentTargets(state: AppState): AgentTarget[] {
   const busy = new Set(state.deviceAgent.runs.filter(run => run.status === 'running' || run.status === 'queued' || run.confirmation).map(run => run.deviceId));
   const devices = state.devices.filter(device => device.registered !== false).map<AgentTarget>(device => {
     const online = device.status === 'online';
-    const reason = !online ? statusText[device.status]
-      : device.control === 'group' ? '正在同步操作' : device.control === 'busy' ? '正在执行任务'
-        : device.control === 'taking_over' ? '正在收回控制' : busy.has(device.id) ? 'AI 任务进行中' : undefined;
+    const reason = !online ? statusLabel(device.status)
+      : device.control === 'group' ? t('agentRun.reasonSyncing') : device.control === 'busy' ? t('agentRun.reasonBusy')
+        : device.control === 'taking_over' ? t('agentRun.reasonTakingOver') : busy.has(device.id) ? t('agentRun.reasonAiRunning') : undefined;
     return { id: device.id, name: device.name, kind: device.platform === 'ios' ? 'ios' : 'android', available: !reason, schedulable: true, reason };
   });
   const airplay = (state.airplayDevices ?? []).map<AgentTarget>(device => {
-    const reason = device.status !== 'online' ? '未投屏'
-      : !device.paired || !device.verified || !device.pointerReady ? '蓝牙控制未就绪' : busy.has(device.id) ? 'AI 任务进行中' : undefined;
+    const reason = device.status !== 'online' ? t('agentRun.reasonNotMirroring')
+      : !device.paired || !device.verified || !device.pointerReady ? t('agentRun.reasonBtNotReady') : busy.has(device.id) ? t('agentRun.reasonAiRunning') : undefined;
     return { id: device.id, name: device.name, kind: 'airplay', available: !reason, schedulable: true, reason };
   });
   return [...devices, ...airplay];
@@ -81,5 +89,5 @@ export function agentTargets(state: AppState): AgentTarget[] {
 
 export function deviceName(state: AppState, deviceId: string) {
   return state.devices.find(device => device.id === deviceId)?.name
-    ?? state.airplayDevices?.find(device => device.id === deviceId)?.name ?? '已移除的设备';
+    ?? state.airplayDevices?.find(device => device.id === deviceId)?.name ?? t('common.removedDevice');
 }

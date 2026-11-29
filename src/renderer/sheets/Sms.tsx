@@ -1,20 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../app-context';
+import { useLocale } from '../i18n';
 import { Icon } from '../icons';
 import { Button, Empty, Modal, useToast } from '../ui';
 import type { Device, SmsMessage } from '../types';
 
 type SmsFilter = { deviceId: string; slot?: number | null } | null;
 
-function slotName(slot: number | null) {
-  return slot === null ? '卡槽未知' : `SIM ${slot}`;
-}
-
-function numberLabel(device: Device, slot: number | null) {
-  return device.sims?.find(sim => sim.slot === slot)?.number || slotName(slot);
-}
-
 export function SmsSheet({ onClose }: { onClose: () => void }) {
+  const { t } = useLocale();
   const { state } = useApp();
   const toast = useToast();
   const [filter, setFilter] = useState<SmsFilter>(null);
@@ -32,6 +26,9 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
   const feed = JSON.stringify(devices.filter(device => device.sms?.count)
     .map(device => [device.id, device.sms?.latestId, device.sms?.count]));
 
+  const slotName = (slot: number | null) => slot === null ? t('common.unknownSlot') : t('common.slot', { slot });
+  const numberLabel = (device: Device, slot: number | null) => device.sims?.find(sim => sim.slot === slot)?.number || slotName(slot);
+
   useEffect(() => {
     let current = true;
     const rows: [string, string, number][] = JSON.parse(feed);
@@ -39,10 +36,10 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
       .then(results => {
         if (!current) return;
         setMessages(Object.fromEntries(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
-        if (results.some(result => result.status === 'rejected')) toast.error('部分手机的短信未能加载');
+        if (results.some(result => result.status === 'rejected')) toast.error(t('sms.loadPartialFailed'));
       });
     return () => { current = false; };
-  }, [feed, toast]);
+  }, [feed, toast, t]);
 
   const select = (next: SmsFilter) => {
     setFilter(next);
@@ -56,7 +53,7 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
     try {
       await window.agenmobi.invoke('unpairSms', { deviceId: focusedDevice.id });
       select(null);
-      toast.success('已解除配对');
+      toast.success(t('sms.unpaired'));
     } catch (error) {
       toast.error(error);
     } finally {
@@ -78,12 +75,12 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
 
   const title = focusedDevice
     ? activeFilter?.slot !== undefined ? numberLabel(focusedDevice, activeFilter.slot) : focusedDevice.name
-    : '全部短信';
+    : t('sms.allMessages');
 
-  return <Modal title="短信收件箱" width={840} onClose={onClose}>
+  return <Modal title={t('sms.inboxTitle')} width={840} onClose={onClose}>
     <div className="sms-layout">
-      <aside className="sms-sidebar" aria-label="按手机或手机号筛选">
-        <InboxFilter label="全部短信" icon="sms" count={total} active={!activeFilter && !pairing} onClick={() => select(null)} />
+      <aside className="sms-sidebar" aria-label={t('sms.sidebarAria')}>
+        <InboxFilter label={t('sms.allMessages')} icon="sms" count={total} active={!activeFilter && !pairing} onClick={() => select(null)} />
         {devices.map(device => {
           const inbox = messages[device.id] ?? [];
           const slots = new Set([...(device.sims ?? []).map(sim => sim.slot), ...inbox.map(message => message.slot)]);
@@ -97,27 +94,27 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
               onClick={() => select({ deviceId: device.id, slot })} />)}
           </div>;
         })}
-        <Button size="sm" variant="ghost" icon="plus" onClick={() => { setPairing(true); setDisconnecting(false); }}>配对手机</Button>
+        <Button size="sm" variant="ghost" icon="plus" onClick={() => { setPairing(true); setDisconnecting(false); }}>{t('sms.pairPhone')}</Button>
       </aside>
 
-      <section className="sms-content" aria-label={pairing ? '配对手机' : title}>
+      <section className="sms-content" aria-label={pairing ? t('sms.pairPhone') : title}>
         {pairing ? <SmsPairForm devices={pairable} onDone={deviceId => select({ deviceId })} onCancel={() => setPairing(false)} /> : <>
           <div className="sms-content-head">
             <div>
               <h3>{title}</h3>
               <p className="hint">{focusedDevice
-                ? [activeFilter?.slot !== undefined && focusedDevice.name, focusedDevice.sms?.connected ? 'USB 已连接' : '等待手机连接'].filter(Boolean).join(' · ')
-                : `${online} 台已连接 · 短信保留 5 分钟`}</p>
+                ? [activeFilter?.slot !== undefined && focusedDevice.name, focusedDevice.sms?.connected ? t('sms.usbConnected') : t('sms.waitingPhone')].filter(Boolean).join(' · ')
+                : t('sms.headerMeta', { count: online })}</p>
             </div>
-            {focusedDevice && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDisconnecting(true)}>解除配对</Button>}
+            {focusedDevice && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDisconnecting(true)}>{t('sms.unpair')}</Button>}
           </div>
           {disconnecting && focusedDevice && <div className="notice sms-disconnect">
-            <span>解除 {focusedDevice.name} 的配对会清空这台手机的临时短信。</span>
-            <Button size="sm" variant="ghost" onClick={() => setDisconnecting(false)}>取消</Button>
-            <Button size="sm" variant="danger" loading={busy} onClick={() => void unpair()}>解除配对</Button>
+            <span>{t('sms.unpairConfirm', { name: focusedDevice.name })}</span>
+            <Button size="sm" variant="ghost" onClick={() => setDisconnecting(false)}>{t('common.cancel')}</Button>
+            <Button size="sm" variant="danger" loading={busy} onClick={() => void unpair()}>{t('sms.unpair')}</Button>
           </div>}
-          {groups.length === 0 ? <Empty icon="sms" title={devices.length ? '暂无新短信' : '收件箱还没有配对手机'}>
-            <p>{devices.length ? '手机收到新短信后会显示在这里。' : '通过 USB 连接安卓手机后，可以在左侧配对。'}</p>
+          {groups.length === 0 ? <Empty icon="sms" title={devices.length ? t('sms.emptyTitle') : t('sms.emptyNoPairedTitle')}>
+            <p>{devices.length ? t('sms.emptyDesc') : t('sms.emptyNoPairedDesc')}</p>
           </Empty> : groups.map(({ device, slot, entries }) => <section className="sms-message-group" key={`${device.id}:${slot}`}>
             {activeFilter?.slot === undefined && <h4>
               {!activeFilter && device.name}<span>{numberLabel(device, slot)}</span>
@@ -144,6 +141,7 @@ function InboxFilter({ label, description, count, icon, narrow, active, onClick 
 }
 
 function SmsPairForm({ devices, onDone, onCancel }: { devices: Device[]; onDone: (id: string) => void; onCancel: () => void }) {
+  const { t } = useLocale();
   const toast = useToast();
   const [selected, setSelected] = useState(() => devices[0]?.id ?? '');
   const [pairingKey, setPairingKey] = useState('');
@@ -155,51 +153,52 @@ function SmsPairForm({ devices, onDone, onCancel }: { devices: Device[]; onDone:
     setBusy(true);
     try {
       await window.agenmobi.invoke('pairSms', { deviceId, key: pairingKey.trim() });
-      toast.success('已保存配对', '在手机短信助手中点「测试 Mac 连接」');
+      toast.success(t('sms.pairedToast'), t('sms.pairedDetail'));
       onDone(deviceId);
     } catch (error) {
-      toast.error(error, '配对失败');
+      toast.error(error, t('sms.pairFailed'));
     } finally {
       setBusy(false);
     }
   };
   return <>
-    <div className="sms-content-head"><h3>配对手机</h3></div>
-    {!devices.length ? <Empty icon="phone" title="暂无可配对手机"><p>请通过 USB 接入已登记的安卓手机。</p></Empty>
+    <div className="sms-content-head"><h3>{t('sms.pairPhone')}</h3></div>
+    {!devices.length ? <Empty icon="phone" title={t('sms.noPairableTitle')}><p>{t('sms.noPairableDesc')}</p></Empty>
       : <form className="form sms-pair-form" onSubmit={event => { event.preventDefault(); void pair(); }}>
-        <p>在手机打开 AgenMobi 短信助手，授权接收短信并显示配对密钥。</p>
-        <label>手机<select value={deviceId ?? ''} onChange={event => { setSelected(event.target.value); setPairingKey(''); }}>
-          {!deviceId && <option value={''} disabled>选择手机</option>}
+        <p>{t('sms.pairSteps')}</p>
+        <label>{t('table.phone')}<select value={deviceId ?? ''} onChange={event => { setSelected(event.target.value); setPairingKey(''); }}>
+          {!deviceId && <option value={''} disabled>{t('sms.selectPhone')}</option>}
           {devices.map(device => <option key={device.id} value={device.id}>{device.name}</option>)}
         </select></label>
-        <label>配对密钥<input value={pairingKey} type="password" autoComplete="off" maxLength={64}
+        <label>{t('sms.pairingKey')}<input value={pairingKey} type="password" autoComplete="off" maxLength={64}
           onChange={event => setPairingKey(event.target.value)} /></label>
         <div className="row end">
-          <Button size="sm" variant="ghost" onClick={onCancel}>返回</Button>
-          <Button size="sm" variant="primary" type="submit" loading={busy} disabled={!valid || !deviceId}>配对</Button>
+          <Button size="sm" variant="ghost" onClick={onCancel}>{t('common.back')}</Button>
+          <Button size="sm" variant="primary" type="submit" loading={busy} disabled={!valid || !deviceId}>{t('sms.pairBtn')}</Button>
         </div>
       </form>}
   </>;
 }
 
 function SmsMessageCard({ deviceId, message }: { deviceId: string; message: SmsMessage }) {
+  const { t, locale } = useLocale();
   const toast = useToast();
   return <article className="sms-message">
     <div className="row between">
       <div className="sms-message-meta">
-        <span>{message.sender || '未知发件人'}</span>
+        <span>{message.sender || t('sms.unknownSender')}</span>
         <time className="hint" dateTime={new Date(message.receivedAt).toISOString()}>
-          {new Date(message.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          {new Date(message.receivedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
         </time>
       </div>
       {message.code && <Button variant="secondary" size="sm" icon="copy" onClick={() => {
         void window.agenmobi.invoke('copySmsCode', { deviceId, messageId: message.id })
-          .then(() => toast.success('已复制验证码')).catch(error => toast.error(error));
-      }}>复制验证码</Button>}
+          .then(() => toast.success(t('sms.codeCopied'))).catch(error => toast.error(error));
+      }}>{t('sms.copyCode')}</Button>}
     </div>
     {message.code && <strong className="mono sms-code">{message.code}</strong>}
     <details open={message.code === null || undefined}>
-      <summary>短信正文</summary>
+      <summary>{t('sms.bodySummary')}</summary>
       <p>{message.body}</p>
     </details>
   </article>;

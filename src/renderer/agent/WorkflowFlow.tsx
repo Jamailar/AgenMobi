@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import { translateBuiltinVarName, useLocale } from '../i18n';
 import { Icon, type IconName } from '../icons';
 import type { AgentApproval, WorkflowStep } from '../types';
 
@@ -6,10 +7,11 @@ export const MAX_STEPS = 30;
 
 /** Text with {{variables}} shown as chips. */
 export function VarText({ text }: { text: string }) {
+  useLocale();
   const parts = text.split(/(\{\{\s*[^{}\n]{1,40}?\s*\}\})/g);
   return <>{parts.map((part, index) => {
     const name = /^\{\{\s*(.+?)\s*\}\}$/.exec(part)?.[1];
-    return name ? <span key={index} className="flow-var">{name}</span> : <Fragment key={index}>{part}</Fragment>;
+    return name ? <span key={index} className="flow-var">{translateBuiltinVarName(name)}</span> : <Fragment key={index}>{part}</Fragment>;
   })}</>;
 }
 
@@ -45,6 +47,7 @@ export function WorkflowFlow({ instructions, steps, approval, variables, onChang
   onChange?: (steps: WorkflowStep[]) => void;
   compact?: boolean;
 }) {
+  const { t, locale } = useLocale();
   const editing = Boolean(onChange);
   const focusIndex = useRef<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -67,20 +70,22 @@ export function WorkflowFlow({ instructions, steps, approval, variables, onChang
   };
   const remove = (index: number) => onChange?.(steps.filter((_, i) => i !== index));
   const adder = (index: number) => editing && steps.length < MAX_STEPS && index < steps.length
-    ? <li className="flow-add" aria-hidden={false}><button type="button" onClick={() => insert(index)} title="在这里插入步骤" aria-label="插入步骤"><Icon name="plus" size={12} /></button></li> : null;
+    ? <li className="flow-add" aria-hidden={false}><button type="button" onClick={() => insert(index)} title={t('flow.insertStepTitle')} aria-label={t('flow.insertStepAria')}><Icon name="plus" size={12} /></button></li> : null;
 
-  return <ol ref={list} className={`flow${compact ? ' compact' : ''}${editing ? ' editing' : ''}`} aria-label="工作流流程">
-    <Terminal icon="send" title="触发">
-      {compact ? null : <>手动运行、定时或外部调用，可带本次输入、附件和链接{variables.length > 0 && <>；变量 {variables.map(name => <span key={name} className="flow-var">{name}</span>)}</>}
-        {targets?.length ? <>；默认设备 {targets.join('、')}</> : null}</>}
+  const sep = locale === 'zh-CN' ? '、' : ', ';
+
+  return <ol ref={list} className={`flow${compact ? ' compact' : ''}${editing ? ' editing' : ''}`} aria-label={t('flow.aria')}>
+    <Terminal icon="send" title={t('flow.triggerTitle')}>
+      {compact ? null : <>{t('flow.triggerDetail')}{variables.length > 0 && <>{t('flow.triggerVars')}{variables.map(name => <span key={name} className="flow-var">{translateBuiltinVarName(name)}</span>)}</>}
+        {targets?.length ? t('flow.triggerDefaults', { names: targets.join(sep) }) : null}</>}
     </Terminal>
     {instructions?.trim() && !compact && <li className="flow-node flow-brief">
       <span className="flow-marker"><Icon name="file" size={12} /></span>
-      <div className="flow-card"><strong>按说明理解要求、准备材料</strong><span className="flow-detail clamp"><VarText text={instructions.trim()} /></span></div>
+      <div className="flow-card"><strong>{t('flow.briefTitle')}</strong><span className="flow-detail clamp"><VarText text={instructions.trim()} /></span></div>
     </li>}
     {approval === 'before_phone' && <li className="flow-node flow-gate">
       <span className="flow-marker"><Icon name="check" size={12} /></span>
-      <div className="flow-card"><strong>提交计划，等你批准</strong>{!compact && <span className="flow-detail">AI 整理好要发的内容和图片；批准后才操作手机，拒绝则结束</span>}</div>
+      <div className="flow-card"><strong>{t('flow.gateTitle')}</strong>{!compact && <span className="flow-detail">{t('flow.gateDetail')}</span>}</div>
     </li>}
     {adder(0)}
     {steps.map((step, index) => <Fragment key={index}>
@@ -88,17 +93,17 @@ export function WorkflowFlow({ instructions, steps, approval, variables, onChang
         <span className="flow-marker flow-index">{index + 1}</span>
         {editing ? <div className="flow-card flow-edit">
           <div className="flow-edit-head">
-            <input className="flow-title-input" value={step.title} maxLength={60} placeholder="这一步做什么，例如：打开小红书，点底部「+」"
-              aria-label={`第 ${index + 1} 步`} onChange={event => update(index, { title: event.target.value })}
+            <input className="flow-title-input" value={step.title} maxLength={60} placeholder={t('flow.stepPlaceholder')}
+              aria-label={t('flow.stepAria', { index: index + 1 })} onChange={event => update(index, { title: event.target.value })}
               onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); insert(index + 1); } }} />
             <span className="flow-tools">
-              <button type="button" disabled={index === 0} onClick={() => move(index, -1)} title="上移" aria-label="上移"><Icon name="chevronUp" size={13} /></button>
-              <button type="button" disabled={index === steps.length - 1} onClick={() => move(index, 1)} title="下移" aria-label="下移"><Icon name="chevronDown" size={13} /></button>
-              <button type="button" onClick={() => remove(index)} title="删除" aria-label="删除步骤"><Icon name="close" size={13} /></button>
+              <button type="button" disabled={index === 0} onClick={() => move(index, -1)} title={t('flow.moveUp')} aria-label={t('flow.moveUp')}><Icon name="chevronUp" size={13} /></button>
+              <button type="button" disabled={index === steps.length - 1} onClick={() => move(index, 1)} title={t('flow.moveDown')} aria-label={t('flow.moveDown')}><Icon name="chevronDown" size={13} /></button>
+              <button type="button" onClick={() => remove(index)} title={t('common.delete')} aria-label={t('flow.deleteStepAria')}><Icon name="close" size={13} /></button>
             </span>
           </div>
-          <AutoTextarea className="flow-detail-input" value={step.detail ?? ''} maxLength={400} placeholder="具体做法和怎样算完成（选填）"
-            aria-label={`第 ${index + 1} 步的说明`} onChange={event => update(index, { detail: event.target.value })} />
+          <AutoTextarea className="flow-detail-input" value={step.detail ?? ''} maxLength={400} placeholder={t('flow.stepDetailPlaceholder')}
+            aria-label={t('flow.stepDetailAria', { index: index + 1 })} onChange={event => update(index, { detail: event.target.value })} />
         </div> : <div className="flow-card">
           <strong><VarText text={step.title} /></strong>
           {step.detail && !compact && <span className="flow-detail"><VarText text={step.detail} /></span>}
@@ -108,14 +113,14 @@ export function WorkflowFlow({ instructions, steps, approval, variables, onChang
     </Fragment>)}
     {!steps.length && !editing && <li className="flow-node flow-step flow-free">
       <span className="flow-marker"><Icon name="ai" size={12} /></span>
-      <div className="flow-card"><strong>AI 按说明自行操作</strong>{!compact && <span className="flow-detail">还没有拆分步骤</span>}</div>
+      <div className="flow-card"><strong>{t('flow.freeTitle')}</strong>{!compact && <span className="flow-detail">{t('flow.freeDetail')}</span>}</div>
     </li>}
     {editing && steps.length < MAX_STEPS && <li className="flow-node flow-new">
       <span className="flow-marker"><Icon name="plus" size={12} /></span>
-      <button type="button" className="flow-card flow-new-btn" onClick={() => insert(steps.length)}>{steps.length ? '添加步骤' : '添加第一步'}</button>
+      <button type="button" className="flow-card flow-new-btn" onClick={() => insert(steps.length)}>{steps.length ? t('flow.addStep') : t('flow.addFirstStep')}</button>
     </li>}
-    <Terminal icon="check" title="核对并汇报结果" tone="end">
-      {compact ? null : '读屏确认后报告完成、需要处理或待核对'}
+    <Terminal icon="check" title={t('flow.terminalTitle')} tone="end">
+      {compact ? null : t('flow.terminalDetail')}
     </Terminal>
   </ol>;
 }
