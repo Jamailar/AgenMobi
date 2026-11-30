@@ -314,7 +314,7 @@ function Row({ icon, label, hint, disabled, onClick }: { icon: IconName; label: 
 /** Who is signed in on this phone, and which SIM cards it holds. */
 function DeviceData({ device }: { device: Device }) {
   const { t } = useLocale();
-  const { state, openAccount, openDeviceContext, openSims } = useApp();
+  const { state, run, openLaunch, openAccount, openDeviceContext, openSims } = useApp();
   const { scan, scanning } = useScanDevice(device.id);
   const accounts = state.accounts.filter(account => account.deviceId === device.id);
   const missing = (device.installedPlatforms ?? []).filter(id => !accounts.some(account => account.platform === id));
@@ -342,15 +342,42 @@ function DeviceData({ device }: { device: Device }) {
         <Button size="sm" variant="ghost" icon="plus" onClick={() => openAccount(undefined, { deviceId: device.id })}>{t('common.add')}</Button>
       </div>
       {accounts.length ? <div className="rows">
-        {accounts.map(account => <button key={account.id} type="button" className="row-btn acct-mini" onClick={() => openAccount(account.id)}
-          title={[translatePlatformName(account.platform, platformOf(account.platform, state.customPlatforms).name), account.name, account.note, account.context?.trim() ? account.context.trim().split(/\r?\n/)[0] : ''].filter(Boolean).join(' · ')}>
-          <PlatformIcon platform={account.platform} size={20} />
-          <span className="ellipsis">{account.handle}</span>
-          {account.note && <span className="hint ellipsis grow">{account.note}</span>}
-          {!account.note && <span className="grow" />}
-          {account.context?.trim() && <Icon name="file" size={13} className="acct-doc-flag" />}
-          {account.simSlot && <span className="hint">{t('common.slot', { slot: account.simSlot })}</span>}
-        </button>)}
+        {accounts.map(account => {
+          const pf = platformOf(account.platform, state.customPlatforms);
+          const pfLabel = pf.id.startsWith('custom-') ? pf.name : translatePlatformName(pf.id, pf.name);
+          const canDirectLaunch = Boolean(online && device.platform !== 'ios' && pf.packageName);
+          return <div key={account.id} className="acct-mini-row">
+            <button
+              type="button"
+              className="row-btn acct-mini"
+              disabled={!online}
+              onClick={() => {
+                if (canDirectLaunch) {
+                  void run('runJob', { kind: 'launch', deviceIds: [device.id], packageName: pf.packageName! },
+                    t('accounts.openingPlatform', { name: pfLabel }));
+                } else {
+                  openLaunch([device.id]);
+                }
+              }}
+              title={[canDirectLaunch ? t('accounts.openPlatform', { name: pfLabel }) : t('wall.openApp'), account.name, account.note].filter(Boolean).join(' · ')}
+            >
+              <PlatformIcon platform={account.platform} size={20} />
+              <span className="ellipsis acct-mini-handle">{account.handle}</span>
+              {account.note ? <span className="hint ellipsis grow">{account.note}</span> : <span className="grow" />}
+              {account.context?.trim() && <Icon name="file" size={13} className="acct-doc-flag" />}
+              {account.simSlot && <span className="hint acct-mini-slot">{t('common.slot', { slot: account.simSlot })}</span>}
+            </button>
+            <button
+              type="button"
+              className="acct-mini-edit"
+              aria-label={t('detail.editAccountAria', { handle: account.handle })}
+              title={t('common.edit')}
+              onClick={() => openAccount(account.id)}
+            >
+              <Icon name="edit" size={14} />
+            </button>
+          </div>;
+        })}
       </div> : <p className="hint">{t('detail.noAccountsHint')}</p>}
       {missing.length > 0 && <div className="acct-missing">
         <span className="hint">{t('detail.installedUnregistered')}</span>

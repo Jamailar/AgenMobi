@@ -346,12 +346,12 @@ legend .hint { font-weight: 400; margin-left: 6px; }
 .key:disabled { opacity: 0.3; cursor: default; }
 .inspect { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--panel); }
 .inspect-tabs { flex: none; padding: 12px 16px; }
-.inspect-pane { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; gap: 12px; padding: 0 16px 24px; }
-.inspect-pane > section { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card); }
+.inspect-pane { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 0 16px 24px; }
+.inspect-pane > section { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card); }
 .inspect-pane > section > h2, .inspect-pane > section > .row > h2 { font-size: var(--fs-sm); color: var(--text-2); font-weight: 500; }
 .inspect section select.grow { min-width: 0; }
-.rows { display: grid; margin: 0 -8px; }
-.row-btn { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-1); cursor: pointer; text-align: left; }
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0 -8px; }
+.row-btn { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-1); cursor: pointer; text-align: left; }
 .row-btn svg { color: var(--text-2); }
 .row-btn:hover:not(:disabled) { background: var(--hover); }
 .row-btn:disabled { opacity: 0.35; cursor: default; }
@@ -447,6 +447,12 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { box-sh
 .sim-slot { font-variant-numeric: tabular-nums; }
 .sim-facts { display: grid; gap: 6px; font-size: var(--fs-sm); }
 .acct-mini { height: 34px; }
+.acct-mini-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.acct-mini-row .acct-mini { flex: 1; width: auto; min-width: 0; }
+.acct-mini-handle { flex: 0 1 auto; min-width: 0; }
+.acct-mini-slot { flex: none; white-space: nowrap; }
+.acct-mini-edit { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; transition: background var(--t), color var(--t); }
+.acct-mini-edit:hover { background: var(--hover); color: var(--text-1); }
 .acct-missing { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 
 .tab-count { color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }

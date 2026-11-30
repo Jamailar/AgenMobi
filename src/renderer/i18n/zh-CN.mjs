@@ -254,6 +254,7 @@ export const zhCN = {
   'detail.deviceContext': '设备说明',
   'detail.noDeviceContextHint': '可记录这台手机的定位、网络环境、操作规范，供外部 AI 读取和编辑。',
   'detail.accounts': '账号',
+  'detail.editAccountAria': '编辑账号 {handle}',
   'detail.noAccountsHint': '还没有登记这台手机上登录的账号。',
   'detail.installedUnregistered': '已安装、未登记',
   'detail.registerPlatformAccount': '登记{name}账号',

@@ -254,6 +254,7 @@ export const en = {
   'detail.deviceContext': 'Device Context',
   'detail.noDeviceContextHint': 'Record this phone\'s role, environment, and rules for external AI agents to read and edit.',
   'detail.accounts': 'Accounts',
+  'detail.editAccountAria': 'Edit account {handle}',
   'detail.noAccountsHint': 'No accounts registered for this phone yet.',
   'detail.installedUnregistered': 'Installed, unregistered',
   'detail.registerPlatformAccount': 'Register {name} account',

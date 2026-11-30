@@ -243,6 +243,7 @@ export declare const zhCN: {
   readonly "detail.deviceContext": string;
   readonly "detail.noDeviceContextHint": string;
   readonly "detail.accounts": string;
+  readonly "detail.editAccountAria": string;
   readonly "detail.noAccountsHint": string;
   readonly "detail.installedUnregistered": string;
   readonly "detail.registerPlatformAccount": string;
