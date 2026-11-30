@@ -2,7 +2,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { workflowRunFields, workflowTools } from '../shared/contracts.mjs';
+import { accountSaveFields, deviceContextFields, id as idSchema, tools as mcpTools, workflowRunFields, workflowTools } from '../shared/contracts.mjs';
 
 export const WORKFLOW_API_PORT = 47380;
 const MAX_BODY = 256 * 1024;
@@ -30,8 +30,14 @@ const attachment = z.object({ name: z.string().trim().min(1).max(200), base64: z
 const runBody = z.object({ ...(({ workflow, ...rest }) => rest)(workflowRunFields),
   attachments: z.array(attachment).max(20).optional().describe('直接上传的文件，base64 编码，合计不超过约 45 MB') }).strict();
 const respondBody = workflowTools.respond_workflow_run.params;
+const deviceContextBody = z.object(deviceContextFields).strict()
+  .refine(value => value.note !== undefined || value.context !== undefined, '请至少提供 note 或 context');
+const accountCreateBody = z.object(accountSaveFields).strict()
+  .refine(value => Boolean(value.platform) && Boolean(value.handle), '新建账号时必须提供 platform 和 handle');
+const accountPatchBody = z.object(accountSaveFields).strict()
+  .refine(value => Object.keys(value).length > 0, '请至少提供一个需要修改的字段');
 const issues = error => error.issues.map(issue => `${issue.path.join('.') || '请求'}：${issue.message}`).join('；');
-const statusFor = { INVALID_ARGUMENT: 400, INVALID_URL: 400, NOT_FOUND: 404, DEVICE_NOT_FOUND: 404, DEVICE_BUSY: 409, CONTROL_DENIED: 403,
+const statusFor = { INVALID_ARGUMENT: 400, INVALID_URL: 400, NOT_FOUND: 404, DEVICE_NOT_FOUND: 404, DEVICE_BUSY: 409, DUPLICATE: 409, CONTROL_DENIED: 403,
   DEVICE_OFFLINE: 409, MODEL_NOT_CONFIGURED: 409, APP_CLOSING: 503, INTERACTION_STALE: 409, REPLY_CONFLICT: 409 };
 
 class HttpError extends Error {
@@ -118,7 +124,45 @@ export function createWorkflowApi({ tokenHash, handlers, createAgent, a2aClients
     const method = request.method;
     if (parts[0] !== 'v1') throw new HttpError(404, 'NOT_FOUND', '没有这个接口');
     if (method === 'GET' && parts.length === 2 && parts[1] === 'workflows') return [200, await handlers.listWorkflows()];
+    if (method === 'GET' && parts.length === 2 && parts[1] === 'platforms') return [200, { platforms: await handlers.listPlatforms() }];
     if (method === 'GET' && parts.length === 2 && parts[1] === 'devices') return [200, await handlers.listDevices()];
+    if (parts[1] === 'devices' && parts.length === 4 && parts[3] === 'context') {
+      if (!idSchema.safeParse(parts[2]).success) throw new HttpError(404, 'DEVICE_NOT_FOUND', '设备不存在');
+      if (method === 'GET') return [200, await handlers.getDeviceContext(parts[2])];
+      if (method === 'PATCH') {
+        const parsed = deviceContextBody.safeParse(await readJson(request));
+        if (!parsed.success) throw new HttpError(400, 'INVALID_ARGUMENT', issues(parsed.error));
+        return [200, await handlers.updateDeviceContext({ deviceId: parts[2], ...parsed.data })];
+      }
+    }
+    if (parts[1] === 'accounts') {
+      if (method === 'GET' && parts.length === 2) {
+        const includeParam = url.searchParams.get('includeContext');
+        const parsed = mcpTools.list_accounts.params.safeParse({
+          ...(url.searchParams.get('platform') ? { platform: url.searchParams.get('platform') } : {}),
+          ...(url.searchParams.get('deviceId') ? { deviceId: url.searchParams.get('deviceId') } : {}),
+          ...(url.searchParams.get('query') ? { query: url.searchParams.get('query') } : {}),
+          ...(includeParam === 'true' || includeParam === '1' ? { includeContext: true } : {}),
+        });
+        if (!parsed.success) throw new HttpError(400, 'INVALID_ARGUMENT', issues(parsed.error));
+        return [200, { accounts: await handlers.listAccounts(parsed.data) }];
+      }
+      if (method === 'POST' && parts.length === 2) {
+        const parsed = accountCreateBody.safeParse(await readJson(request));
+        if (!parsed.success) throw new HttpError(400, 'INVALID_ARGUMENT', issues(parsed.error));
+        return [201, await handlers.createAccount(parsed.data)];
+      }
+      if (parts.length === 3) {
+        if (!idSchema.safeParse(parts[2]).success) throw new HttpError(404, 'NOT_FOUND', '账号不存在');
+        if (method === 'GET') return [200, await handlers.getAccount(parts[2])];
+        if (method === 'PATCH') {
+          const parsed = accountPatchBody.safeParse(await readJson(request));
+          if (!parsed.success) throw new HttpError(400, 'INVALID_ARGUMENT', issues(parsed.error));
+          return [200, await handlers.updateAccount(parts[2], parsed.data)];
+        }
+        if (method === 'DELETE') return [200, await handlers.deleteAccount(parts[2])];
+      }
+    }
     if (method === 'POST' && parts.length === 4 && parts[1] === 'workflows' && parts[3] === 'runs') {
       const parsed = runBody.safeParse(await readJson(request, MAX_RUN_BODY));
       if (!parsed.success) throw new HttpError(400, 'INVALID_ARGUMENT', issues(parsed.error));

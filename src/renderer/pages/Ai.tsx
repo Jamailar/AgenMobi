@@ -30,6 +30,13 @@ const toolEntries: readonly [string, MessageKey][] = [
   ['cancel_publish_task', 'mcp.tool.cancel_publish_task'],
   ['list_devices', 'mcp.tool.list_devices'],
   ['list_accounts', 'mcp.tool.list_accounts'],
+  ['get_device_context', 'mcp.tool.get_device_context'],
+  ['update_device_context', 'mcp.tool.update_device_context'],
+  ['get_account', 'mcp.tool.get_account'],
+  ['save_account', 'mcp.tool.save_account'],
+  ['delete_account', 'mcp.tool.delete_account'],
+  ['acquire_device', 'mcp.tool.acquire_device'],
+  ['release_device', 'mcp.tool.release_device'],
   ['get_screen', 'mcp.tool.get_screen'],
   ['tap', 'mcp.tool.tap'],
   ['long_press', 'mcp.tool.long_press'],
@@ -390,6 +397,8 @@ function WorkflowApiSection() {
     <dl className="tools">
       <div><dt className="mono">GET /v1/workflows</dt><dd>{t('mcp.endpointWorkflows')}</dd></div>
       <div><dt className="mono">GET /v1/devices</dt><dd>{t('mcp.endpointDevices')}</dd></div>
+      <div><dt className="mono">GET/PATCH /v1/devices/&#123;deviceId&#125;/context</dt><dd>{t('mcp.endpointDeviceContext')}</dd></div>
+      <div><dt className="mono">GET/POST/PATCH/DELETE /v1/accounts</dt><dd>{t('mcp.endpointAccounts')}</dd></div>
       <div><dt className="mono">{t('mcp.endpointRunPath')}</dt><dd>{t('mcp.endpointRunDesc')}</dd></div>
       <div><dt className="mono">GET /v1/runs</dt><dd>{t('mcp.endpointRunsDesc')}</dd></div>
       <div><dt className="mono">GET /v1/runs/&#123;runId&#125;</dt><dd>{t('mcp.endpointRunGet')}</dd></div>

@@ -32,6 +32,9 @@ export interface Device {
   registered?: boolean;
   canReconnect?: boolean;
   error?: string;
+  note?: string;
+  context?: string;
+  contextUpdatedAt?: string | null;
   sims?: Sim[];
   /** Platforms whose Android app is installed, from the last 「从手机读取」. */
   installedPlatforms?: PlatformId[];
@@ -69,8 +72,10 @@ export interface Account {
   deviceId: string | null;
   simSlot: number | null;
   note: string;
+  context?: string;
   source: 'manual' | 'detected';
   createdAt: string;
+  updatedAt?: string | null;
 }
 
 export interface Group { id: string; name: string; deviceIds: string[] }
@@ -197,6 +202,9 @@ export interface GroupSession { groupId: string; leaderId: string; memberIds: st
 export interface AirplayDevice {
   id: string;
   name: string;
+  note?: string;
+  context?: string;
+  contextUpdatedAt?: string | null;
   controllerId?: string;
   status: 'idle' | 'waiting' | 'online' | 'error';
   password?: string;

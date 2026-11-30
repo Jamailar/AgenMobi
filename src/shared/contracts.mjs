@@ -34,14 +34,58 @@ export const screenshotDefaults = { maxSize: 1568, maxPixels: 1_150_000 };
 const imagePaths = z.array(z.string().startsWith('/').max(4096)).min(1).max(64)
   .refine(files => JSON.stringify(files).length <= 60_000);
 
+export const deviceContextFields = {
+  note: z.string().trim().max(200).optional().describe('一句话设备定位/分工简介。'),
+  context: z.string().max(32_000).optional().describe('自由格式的设备详细上下文（支持 Markdown）。'),
+};
+
+export const accountSaveFields = {
+  platform: accountPlatformId.optional().describe('平台 ID（新建必填，如 xiaohongshu、douyin、wechat、x、youtube、other 等）。'),
+  handle: z.string().trim().min(1).max(120).optional().describe('账号 ID、手机号或邮箱（新建必填）。'),
+  name: z.string().trim().max(60).optional().describe('昵称。'),
+  deviceId: id.nullable().optional().describe('绑定的设备 deviceId，传 null 表示暂不绑定/解绑。'),
+  simSlot: z.number().int().min(1).max(4).nullable().optional().describe('注册卡槽 1-4，传 null 清除。'),
+  note: z.string().trim().max(200).optional().describe('一句话简介或分工摘要（显示在列表中）。'),
+  context: z.string().max(32_000).optional().describe('自由格式的运营规划、内容方向、发布规范与要求（支持 Markdown）。传空字符串清空。'),
+};
+
 export const tools = {
   list_devices: {
-    description: '目标级任务先读 agenmobi://agent-card（同机默认 http://127.0.0.1:47380/.well-known/agent-card.json，实际地址以卡为准），匹配已声明 skill 后直接 A2A SendMessage；其次 run_workflow，需要精细操作时才直接控制。列出已登记的安卓手机和 iPhone：deviceId、platform（android 或 ios）、名称、型号、系统版本、连接方式、方向和占用状态。aiAvailable 为 true 的设备才能被当前会话操作；不可用时 unavailableReason 给出错误码。',
+    description: '目标级任务先读 agenmobi://agent-card（同机默认 http://127.0.0.1:47380/.well-known/agent-card.json，实际地址以卡为准），匹配已声明 skill 后直接 A2A SendMessage；其次 run_workflow，需要精细操作时才直接控制。列出已登记的安卓手机和 iPhone：deviceId、platform（android 或 ios）、名称、型号、系统版本、连接方式、方向、设备简介 note、是否有详细说明 hasContext、挂载账号摘要 accounts，以及占用/排队状态（aiAvailable、unavailableReason、queuedWaiters）。',
     params: z.object({}).strict(), read: true,
   },
   list_accounts: {
-    description: '列出登记的平台账号及其所在设备。可按平台或 deviceId 筛选。安卓账号可返回应用包名；iPhone 的 Bundle ID 用 list_apps 查询。',
-    params: z.object({ platform: accountPlatformId.optional(), deviceId: id.optional() }).strict(), read: true,
+    description: '列出登记的平台账号及其所在设备、分工简介 note、是否有详细运营规划 hasContext。支持按 platform、deviceId 或关键词 query（匹配账号、昵称、简介、运营文档和设备名）筛选；需要一次带出完整 context 时可传 includeContext: true。',
+    params: z.object({
+      platform: accountPlatformId.optional(),
+      deviceId: id.optional(),
+      query: z.string().trim().max(200).optional(),
+      includeContext: z.boolean().optional(),
+    }).strict(), read: true,
+  },
+  get_device_context: {
+    description: '读取指定手机的完整上下文档案：设备用途简介 note、自由格式详细说明 context（支持 Markdown）、SIM 卡，以及这台手机上全部绑定账号及其完整运营规划与规范。',
+    params: z.object(deviceRef).strict(), read: true,
+  },
+  update_device_context: {
+    description: '编辑指定手机的上下文档案（局部更新：只覆盖传入的 note 或 context，支持自由格式 Markdown 记录设备定位、环境要求、注意事项等；传空字符串清空）。',
+    params: z.object({ ...deviceRef, ...deviceContextFields }).strict()
+      .refine(value => value.note !== undefined || value.context !== undefined, '请至少提供 note 或 context'),
+  },
+  get_account: {
+    description: '读取单个账号的完整档案，包含所在设备、SIM 卡、简介 note 以及完整的自由格式运营规划/内容方向/规范文档 context。',
+    params: z.object({ accountId: id }).strict(), read: true,
+  },
+  save_account: {
+    description: '新增或编辑平台账号及其运营规划、内容方向与规范文档。传入 accountId 为局部更新（只修改传入字段）；省略 accountId 为新建账号（需 platform 和 handle）。',
+    params: z.object({
+      accountId: id.optional().describe('传入则更新已有账号；省略则新建账号。'),
+      ...accountSaveFields,
+    }).strict().refine(value => Boolean(value.accountId) || (Boolean(value.platform) && Boolean(value.handle)), '新建账号时必须提供 platform 和 handle'),
+  },
+  delete_account: {
+    description: '删除 AgenMobi 里的一条账号记录（不影响手机上已登录的 App）。',
+    params: z.object({ accountId: id }).strict(), destructive: true,
   },
   acquire_device: {
     description: '排队获取并独占指定手机的 MCP 控制权（多 Agent 协同防止冲突）。若设备正被其他 AI 或任务占用，会按先来先服务排队等待，直到获得控制权或超时；被人工接管时立即返回 CONTROL_DENIED。用完后调用 release_device 立即释放。',

@@ -22,6 +22,7 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
   const [deviceId, setDeviceId] = useState(existing ? existing.deviceId ?? '' : preset?.deviceId ?? devices[0]?.id ?? '');
   const [simSlot, setSimSlot] = useState<number | null>(existing?.simSlot ?? null);
   const [note, setNote] = useState(existing?.note ?? '');
+  const [context, setContext] = useState(existing?.context ?? '');
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(Boolean(deleting));
@@ -46,7 +47,7 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
     try {
       await window.agenmobi.invoke('saveAccount', {
         id: accountId, platform, handle: handle.trim(), name: name.trim(), deviceId: deviceId || null,
-        simSlot: sims.some(sim => sim.slot === simSlot) ? simSlot : null, note: note.trim(),
+        simSlot: sims.some(sim => sim.slot === simSlot) ? simSlot : null, note: note.trim(), context,
       });
       const pf = platformOf(platform, state.customPlatforms);
       const pfLabel = pf.id.startsWith('custom-') ? pf.name : translatePlatformName(pf.id, pf.name);
@@ -61,7 +62,7 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
 
   if (addingPlatform) return <AccountPlatformSheet onClose={() => setAddingPlatform(false)} onSave={setPlatform} />;
 
-  return <Modal title={accountId ? t('accountSheet.editTitle') : t('accountSheet.addTitle')} subtitle={t('accountSheet.subtitle')} onClose={onClose} width={500}
+  return <Modal title={accountId ? t('accountSheet.editTitle') : t('accountSheet.addTitle')} subtitle={t('accountSheet.subtitle')} onClose={onClose} width={560}
     footer={<>
       {accountId && <Button variant="ghost" className="danger-text" onClick={() => setConfirmDelete(true)}>{t('common.delete')}</Button>}
       {canReadProfile && <Button variant="ghost" icon="scan" loading={reading}
@@ -103,6 +104,22 @@ export function AccountSheet({ accountId, preset, deleting, onClose }:
         <input value={note} maxLength={200} placeholder={t('accountSheet.notePlaceholder')} onChange={event => setNote(event.target.value)} /></label>
       <button type="submit" hidden />
     </form>
+    <div className="context-field">
+      <div className="row between">
+        <label htmlFor="account-context-editor" className="label">{t('accountSheet.labelContext')}</label>
+        <span className="hint">{context.length > 0 ? `${context.length} / 32000` : t('deviceContext.markdownHint')}</span>
+      </div>
+      <textarea
+        id="account-context-editor"
+        className="context-editor"
+        rows={7}
+        maxLength={32_000}
+        disabled={reading}
+        value={context}
+        placeholder={t('accountSheet.contextPlaceholder')}
+        onChange={event => setContext(event.target.value)}
+      />
+    </div>
   </Modal>;
 }
 

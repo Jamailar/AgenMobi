@@ -433,6 +433,14 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { box-sh
 .fields { display: grid; gap: 10px; }
 .fields label { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 12px; }
 .fields label > span { color: var(--text-2); font-size: var(--fs-sm); }
+.context-field { display: grid; gap: 6px; margin-top: 12px; }
+.context-editor { min-height: 150px; max-height: 360px; resize: vertical; overflow: auto; font-size: var(--fs-sm); line-height: 1.6; }
+.context-preview { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.5; }
+.device-context-note { font-size: var(--fs-sm); font-weight: 500; color: var(--text-1); overflow-wrap: anywhere; }
+.device-context-accounts { display: grid; max-height: 140px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: 4px; }
+.acct-title-line { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.acct-doc-flag { display: inline-flex; align-items: center; flex: none; color: var(--text-3); }
+.device-table-note { max-width: 100%; font-size: var(--fs-xs); color: var(--text-2); }
 
 .sim-list { display: grid; gap: 8px; }
 .sim-row { display: grid; grid-template-columns: 40px 1fr 1.2fr 1fr 28px; align-items: center; gap: 8px; }

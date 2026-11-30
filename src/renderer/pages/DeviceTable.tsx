@@ -80,12 +80,12 @@ function DeviceRow({ device, columns, accounts, onToggle }: {
   onToggle: () => void;
 }) {
   const { t } = useLocale();
-  const { selected, run, openSims, openAccount, rename, forget } = useApp();
+  const { selected, run, openSims, openAccount, openDeviceContext, rename, forget } = useApp();
   const { scan, scanning } = useScanDevice(device.id);
   const online = device.status === 'online';
   const picked = selected.includes(device.id);
   const sims = device.sims ?? [];
-  const subtitle = deviceSubtitle(device);
+  const subtitle = [deviceSubtitle(device), device.note].filter(Boolean).join(' · ');
   return <tr className={picked ? 'picked' : undefined}>
     <th scope="row" className="device-table-phone-pin">
       <div className="device-table-phone">
@@ -95,6 +95,7 @@ function DeviceRow({ device, columns, accounts, onToggle }: {
             onClick={() => void run('focus', { deviceId: device.id })}>{device.name}</button>
             : <span className="device-table-name" title={subtitle}>{device.name}</span>}
           <span className="device-table-status"><span className={`dot${online ? ' dot-live' : ''}`} />{statusLabel(device.status)}</span>
+          {device.note?.trim() && <span className="device-table-note ellipsis" title={device.note}>{device.note}</span>}
         </div>
       </div>
     </th>
@@ -114,6 +115,7 @@ function DeviceRow({ device, columns, accounts, onToggle }: {
     </td>)}
     <td className="device-table-actions">
       <Menu label={t('table.moreActionsAria', { name: device.name })} items={[
+        { label: t('detail.deviceContext'), icon: 'file', onSelect: () => openDeviceContext(device.id) },
         { label: t('table.addAccount'), icon: 'plus', onSelect: () => openAccount(undefined, { deviceId: device.id }) },
         ...(device.platform === 'android' ? [{ label: scanning ? t('table.scanning') : t('table.scanDevice'), icon: 'scan' as const,
           disabled: !online || scanning, onSelect: () => void scan() }] : []),
@@ -154,10 +156,15 @@ function AccountCell({ device, accounts, platform }: { device: Device; accounts:
   const name = translatePlatformName(platform, rawName);
   return <div className={accounts.length ? 'device-table-accounts' : undefined}>
     {accounts.map(account => <button type="button" className="device-table-value device-table-account" key={account.id}
-      title={[name, account.handle, account.name, account.note].filter(Boolean).join(' · ')}
+      title={[name, account.handle, account.name, account.note, account.context?.trim() ? account.context.trim().split(/\r?\n/)[0] : ''].filter(Boolean).join(' · ')}
       onClick={() => openAccount(account.id)}>
-      <span className="ellipsis">{account.handle}</span>
-      {account.name && account.name !== account.handle && <span className="device-table-nickname ellipsis">{account.name}</span>}
+      <span className="acct-title-line">
+        <span className="ellipsis">{account.handle}</span>
+        {account.context?.trim() && <span className="acct-doc-flag"><Icon name="file" size={11} /></span>}
+      </span>
+      {(account.name && account.name !== account.handle) || account.note
+        ? <span className="device-table-nickname ellipsis">{[account.name !== account.handle ? account.name : '', account.note].filter(Boolean).join(' · ')}</span>
+        : null}
     </button>)}
     <AddEntry empty={!accounts.length} label={t('table.addPlatformAccount', { device: device.name, name })}
       onClick={() => openAccount(undefined, { platform, deviceId: device.id })} />

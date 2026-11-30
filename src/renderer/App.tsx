@@ -14,6 +14,7 @@ import { ConnectSheet } from './sheets/Connect';
 import { LaunchSheet } from './sheets/Launch';
 import { GroupEditor, SyncSheet } from './sheets/Group';
 import { AccountSheet, SimSheet } from './sheets/Account';
+import { DeviceContextSheet } from './sheets/DeviceContext';
 import { AccountsPage } from './pages/Accounts';
 import { SmsSheet } from './sheets/Sms';
 import { BalanceQuerySheet } from './sheets/BalanceQuery';
@@ -33,6 +34,7 @@ type Dialog =
   | { kind: 'rename'; deviceId: string }
   | { kind: 'forget'; deviceId: string }
   | { kind: 'account'; accountId?: string; preset?: { platform?: PlatformId; deviceId?: string }; deleting?: boolean }
+  | { kind: 'device-context'; deviceId: string }
   | { kind: 'sims'; deviceId: string }
   | { kind: 'sms' }
   | { kind: 'balance-query' };
@@ -132,6 +134,7 @@ function Shell() {
     rename: deviceId => setDialog({ kind: 'rename', deviceId }),
     forget: deviceId => setDialog({ kind: 'forget', deviceId }),
     openAccount: (accountId, preset, deleting) => setDialog({ kind: 'account', accountId, preset, deleting }),
+    openDeviceContext: deviceId => setDialog({ kind: 'device-context', deviceId }),
     openSims: deviceId => setDialog({ kind: 'sims', deviceId }),
     openSms: () => setDialog({ kind: 'sms' }),
     openBalanceQuery: () => setDialog({ kind: 'balance-query' }),
@@ -181,6 +184,7 @@ function Shell() {
     {dialog?.kind === 'group' && <GroupEditor groupId={dialog.groupId} initialIds={dialog.deviceIds} onClose={closeDialog} />}
     {dialog?.kind === 'sync' && <SyncSheet groupId={dialog.groupId} onClose={closeDialog} />}
     {dialog?.kind === 'account' && <AccountSheet accountId={dialog.accountId} preset={dialog.preset} deleting={dialog.deleting} onClose={closeDialog} />}
+    {dialog?.kind === 'device-context' && <DeviceContextSheet deviceId={dialog.deviceId} onClose={closeDialog} />}
     {dialog?.kind === 'sims' && <SimSheet deviceId={dialog.deviceId} onClose={closeDialog} />}
     {dialog?.kind === 'sms' && <SmsSheet onClose={closeDialog} />}
     {dialog?.kind === 'balance-query' && <BalanceQuerySheet onClose={closeDialog} />}

@@ -11,6 +11,8 @@ import { readDeviceProfile } from './adb.mjs';
  */
 
 const shortText = max => z.string().trim().max(max);
+export const contextText = z.string().max(32_000);
+const normalizeContext = value => (typeof value === 'string' && value.trim() ? value : '');
 export const slot = z.number().int().min(1).max(4);
 export const platform = z.enum(platformIds);
 export const accountPlatformInput = {
@@ -27,6 +29,23 @@ export const accountInput = {
   deviceId: id.nullable(),
   simSlot: slot.nullable().optional(),
   note: shortText(200).optional(),
+  context: contextText.optional(),
+};
+
+export const accountPatchInput = {
+  platform: accountPlatformId.optional(),
+  handle: z.string().trim().min(1).max(120).optional(),
+  name: shortText(60).optional(),
+  deviceId: id.nullable().optional(),
+  simSlot: slot.nullable().optional(),
+  note: shortText(200).optional(),
+  context: contextText.optional(),
+};
+
+export const deviceContextInput = {
+  deviceId: id,
+  note: shortText(200).optional(),
+  context: contextText.optional(),
 };
 
 export const simInput = z.object({
@@ -36,17 +55,27 @@ export const simInput = z.object({
 export function createAccounts({ store, adbPath, getDevice, changed }) {
   const all = () => store.read().accounts ?? [];
 
+  function findDeviceRecord(data, deviceId) {
+    return data.devices.find(record => record.id === deviceId)
+      ?? (data.airplaySlots ?? []).find(slotRecord => slotRecord.id === deviceId);
+  }
+
   function view() {
-    return all().map(account => ({ ...account }));
+    return all().map(account => ({
+      ...account,
+      context: account.context || '',
+      updatedAt: account.updatedAt ?? null,
+    }));
   }
 
   function deviceExists(deviceId) {
-    return store.read().devices.some(record => record.id === deviceId);
+    return Boolean(findDeviceRecord(store.read(), deviceId));
   }
 
   async function save(input) {
     if (input.deviceId !== null && !deviceExists(input.deviceId)) throw fault('DEVICE_NOT_FOUND', '请先登记设备');
     const accountId = input.id || randomUUID();
+    const now = new Date().toISOString();
     await store.update(draft => {
       if (!platformIds.includes(input.platform) && !draft.customPlatforms?.some(item => item.id === input.platform)) {
         throw fault('INVALID_ARGUMENT', '请先创建应用列');
@@ -60,14 +89,55 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
       const previous = index === -1 ? null : draft.accounts[index];
       const account = {
         id: accountId, platform: input.platform, handle: input.handle, name: input.name || '',
-        deviceId: input.deviceId, simSlot: input.simSlot ?? null, note: input.note || '',
-        source: previous?.source ?? 'manual', createdAt: previous?.createdAt ?? new Date().toISOString(),
+        deviceId: input.deviceId, simSlot: input.deviceId ? (input.simSlot ?? null) : null, note: input.note || '',
+        context: input.context !== undefined ? normalizeContext(input.context) : (previous?.context ?? ''),
+        source: previous?.source ?? 'manual', createdAt: previous?.createdAt ?? now,
+        updatedAt: now,
       };
       if (index === -1) draft.accounts.push(account);
       else draft.accounts[index] = account;
     });
     changed();
     return { accountId };
+  }
+
+  async function patch(accountId, input) {
+    if (input.deviceId !== undefined && input.deviceId !== null && !deviceExists(input.deviceId)) {
+      throw fault('DEVICE_NOT_FOUND', '请先登记设备');
+    }
+    const now = new Date().toISOString();
+    await store.update(draft => {
+      draft.accounts ??= [];
+      const index = draft.accounts.findIndex(item => item.id === accountId);
+      if (index === -1) throw fault('NOT_FOUND', '账号不存在');
+      const previous = draft.accounts[index];
+      const nextPlatform = input.platform ?? previous.platform;
+      if (!platformIds.includes(nextPlatform) && !draft.customPlatforms?.some(item => item.id === nextPlatform)) {
+        throw fault('INVALID_ARGUMENT', '请先创建应用列');
+      }
+      const nextHandle = input.handle ?? previous.handle;
+      const nextDeviceId = input.deviceId !== undefined ? input.deviceId : previous.deviceId;
+      const duplicate = draft.accounts.find(item => item.id !== accountId && item.platform === nextPlatform &&
+        item.handle.toLowerCase() === nextHandle.toLowerCase() && item.deviceId === nextDeviceId);
+      if (duplicate) throw fault('DUPLICATE', '这台设备上已经登记过这个账号');
+      const deviceChanged = nextDeviceId !== previous.deviceId;
+      const nextSimSlot = !nextDeviceId ? null
+        : input.simSlot !== undefined ? input.simSlot
+        : deviceChanged ? null : (previous.simSlot ?? null);
+      draft.accounts[index] = {
+        ...previous,
+        platform: nextPlatform,
+        handle: nextHandle,
+        name: input.name !== undefined ? input.name : (previous.name || ''),
+        deviceId: nextDeviceId,
+        simSlot: nextSimSlot,
+        note: input.note !== undefined ? input.note : (previous.note || ''),
+        context: input.context !== undefined ? normalizeContext(input.context) : (previous.context || ''),
+        updatedAt: now,
+      };
+    });
+    changed();
+    return { accountId, account: getForMcp(accountId) };
   }
 
   async function savePlatform(input) {
@@ -87,9 +157,31 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return { platformId };
   }
 
-  async function remove(accountId) {
-    await store.update(draft => { draft.accounts = (draft.accounts ?? []).filter(item => item.id !== accountId); });
+  async function remove(accountId, { strict = false } = {}) {
+    let removed = false;
+    await store.update(draft => {
+      const current = draft.accounts ?? [];
+      const next = current.filter(item => item.id !== accountId);
+      if (strict && next.length === current.length) throw fault('NOT_FOUND', '账号不存在');
+      removed = next.length !== current.length;
+      draft.accounts = next;
+    });
     changed();
+    return { deleted: removed, accountId };
+  }
+
+  async function saveDeviceContext({ deviceId, note, context }) {
+    const now = new Date().toISOString();
+    await store.update(draft => {
+      const record = findDeviceRecord(draft, deviceId);
+      if (!record) throw fault('DEVICE_NOT_FOUND', '设备不存在');
+      if (note !== undefined) record.note = note;
+      if (context !== undefined) record.context = normalizeContext(context);
+      record.contextUpdatedAt = now;
+    });
+    syncRuntime(deviceId);
+    changed();
+    return deviceContextForMcp(deviceId);
   }
 
   async function saveSims(deviceId, sims) {
@@ -167,24 +259,83 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     try { getDevice(deviceId).record = store.read().devices.find(item => item.id === deviceId); } catch {}
   }
 
-  /** Read-only view for MCP clients: the agent picks an account, then acts on its deviceId. */
-  function forMcp({ platform: platformId, deviceId } = {}) {
+  function projectAccount(account, { includeContext = false, includeCreatedAt = false } = {}) {
+    let device = null;
+    if (account.deviceId) try { device = getDevice(account.deviceId); } catch {}
+    const airplay = !device && account.deviceId
+      ? (store.read().airplaySlots ?? []).find(item => item.id === account.deviceId)
+      : null;
+    const meta = platformOf(account.platform, store.read().customPlatforms);
+    const sim = account.simSlot && device?.record.sims?.find(item => item.slot === account.simSlot);
+    return {
+      accountId: account.id, platform: account.platform, platformName: meta.name, handle: account.handle,
+      name: account.name || undefined, deviceId: account.deviceId,
+      deviceName: device?.record.name ?? airplay?.name ?? null,
+      deviceStatus: device?.status ?? null, packageName: device?.platform === 'ios' || airplay ? null : meta.packageName,
+      sim: sim ? { slot: sim.slot, carrier: sim.carrier || undefined, number: sim.number || undefined } : undefined,
+      note: account.note || undefined,
+      hasContext: Boolean(account.context),
+      ...(includeContext ? { context: account.context || '' } : {}),
+      ...(account.updatedAt ? { updatedAt: account.updatedAt } : {}),
+      ...(includeCreatedAt ? { createdAt: account.createdAt } : {}),
+    };
+  }
+
+  /** Read view for MCP / HTTP clients: the agent picks an account, reads its context, then acts on its deviceId. */
+  function forMcp({ platform: platformId, deviceId, query, includeContext = false } = {}) {
+    const term = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    const customPlatforms = store.read().customPlatforms;
     return all()
       .filter(account => (!platformId || account.platform === platformId) && (!deviceId || account.deviceId === deviceId))
-      .map(account => {
-        let device = null;
-        if (account.deviceId) try { device = getDevice(account.deviceId); } catch {}
-        const meta = platformOf(account.platform, store.read().customPlatforms);
-        const sim = account.simSlot && device?.record.sims?.find(item => item.slot === account.simSlot);
-        return {
-          accountId: account.id, platform: account.platform, platformName: meta.name, handle: account.handle,
-          name: account.name || undefined, deviceId: account.deviceId, deviceName: device?.record.name ?? null,
-          deviceStatus: device?.status ?? null, packageName: device?.platform === 'ios' ? null : meta.packageName,
-          sim: sim ? { slot: sim.slot, carrier: sim.carrier || undefined, number: sim.number || undefined } : undefined,
-          note: account.note || undefined,
-        };
+      .map(account => projectAccount(account, { includeContext }))
+      .filter(item => {
+        if (!term) return true;
+        const account = all().find(entry => entry.id === item.accountId);
+        const meta = platformOf(item.platform, customPlatforms);
+        return [item.handle, item.name, item.note, account?.context, meta.name, item.deviceName]
+          .some(value => typeof value === 'string' && value.toLowerCase().includes(term));
       });
   }
 
-  return { view, save, savePlatform, remove, saveSims, scan, forMcp };
+  function getForMcp(accountId) {
+    const account = all().find(item => item.id === accountId);
+    if (!account) throw fault('NOT_FOUND', '账号不存在');
+    return projectAccount(account, { includeContext: true, includeCreatedAt: true });
+  }
+
+  function deviceContextForMcp(deviceId) {
+    const data = store.read();
+    const deviceRecord = data.devices.find(item => item.id === deviceId);
+    const airplayRecord = !deviceRecord ? (data.airplaySlots ?? []).find(item => item.id === deviceId) : null;
+    const record = deviceRecord ?? airplayRecord;
+    if (!record) throw fault('DEVICE_NOT_FOUND', '设备不存在');
+    let runtime = null;
+    try { runtime = getDevice(deviceId); } catch {}
+    return {
+      deviceId,
+      name: record.name,
+      platform: airplayRecord || record.platform === 'ios' ? 'ios' : 'android',
+      status: runtime?.status ?? (airplayRecord ? null : 'offline'),
+      note: record.note || '',
+      context: record.context || '',
+      contextUpdatedAt: record.contextUpdatedAt ?? null,
+      sims: (record.sims ?? []).map(sim => ({ slot: sim.slot, carrier: sim.carrier || undefined, number: sim.number || undefined, note: sim.note || undefined })),
+      accounts: forMcp({ deviceId, includeContext: true }),
+    };
+  }
+
+  function listPlatformsForMcp() {
+    const custom = store.read().customPlatforms ?? [];
+    return [...platforms, ...custom].map(item => ({
+      id: item.id,
+      name: item.name,
+      packageName: item.packageName ?? null,
+      custom: item.id.startsWith('custom-'),
+    }));
+  }
+
+  return {
+    view, save, patch, savePlatform, remove, saveDeviceContext, saveSims, scan,
+    forMcp, getForMcp, deviceContextForMcp, listPlatformsForMcp,
+  };
 }

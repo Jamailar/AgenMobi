@@ -24,11 +24,12 @@ AgenMobi 在本机提供一个 stdio MCP server，让外部 Agent（Claude Deskt
 
 ## 推荐流程
 
-1. `list_devices`：按 `name`、`model` 或 `serial` 选定手机，记下它的 `deviceId`。只有 `aiAvailable: true` 的手机可以操作。
-2. `get_screen`：取得截图、`snapshotId` 和坐标空间 `width × height`。
-3. `tap` / `swipe` / `long_press`：坐标取自这张截图。每个 `snapshotId` 只能用一次。
-4. 需要输入时：`tap` 输入框 → `type_text` → `press_key ENTER`。后两步可以不传 `snapshotId`。
-5. 再次 `get_screen` 确认结果，然后进行下一步。
+1. `list_devices` / `list_accounts`：查看每台手机的用途简介、挂载账号摘要与占用状态；用 `get_device_context` 或 `get_account` 读取手机与账号的完整运营规划、内容方向与发布规范，确定目标 `deviceId` 和目标账号。外部 AI 也可用 `save_account`、`delete_account`、`update_device_context` 直接维护这些记录。
+2. 多 Agent 共用同一台手机时，可先调用 `acquire_device` 排队获取独占控制权（按先来先服务排队，直到获得设备或超时），操作结束后调用 `release_device` 立即释放，让下一个 Agent 接手。
+3. `get_screen`：取得截图、`snapshotId` 和坐标空间 `width × height`。
+4. `tap` / `swipe` / `long_press`：坐标取自这张截图。每个 `snapshotId` 只能用一次。
+5. 需要输入时：`tap` 输入框 → `type_text` → `press_key ENTER`。后两步可以不传 `snapshotId`。
+6. 再次 `get_screen` 确认结果，然后进行下一步。
 
 ## 设备寻址
 
@@ -50,8 +51,15 @@ AgenMobi 在本机提供一个 stdio MCP server，让外部 Agent（Claude Deskt
 
 | 工具 | 参数 | 说明 |
 | --- | --- | --- |
-| `list_devices` | 无 | 返回 `{ devices: [...] }`，含身份、状态、`aiAvailable` 和 `unavailableReason`。 |
-| `list_accounts` | 可选 `platform`、`deviceId` | 列出平台账号和绑定的设备。安卓账号可返回应用包名；iPhone 的 Bundle ID 用 `list_apps` 查询。 |
+| `list_devices` | 无 | 返回 `{ devices: [...] }`，含身份、状态、设备简介 `note`、挂载账号摘要 `accounts`、`aiAvailable`、`unavailableReason` 与 `queuedWaiters`。 |
+| `list_accounts` | 可选 `platform`、`deviceId`、`query`、`includeContext` | 列出平台账号和绑定的设备，支持关键词检索与一次返回完整 `context`。安卓账号可返回应用包名；iPhone 的 Bundle ID 用 `list_apps` 查询。 |
+| `get_device_context` | `deviceId` | 读取指定手机的完整上下文档案（`note`、Markdown `context`、SIM 卡与所有绑定账号的完整规划）。 |
+| `update_device_context` | `deviceId`，可选 `note`、`context` | 局部更新指定手机的定位简介与自由格式详细上下文（支持 Markdown）。 |
+| `get_account` | `accountId` | 读取单个账号的完整档案，包括自由格式的运营规划、内容方向与规范文档 `context`。 |
+| `save_account` | 可选 `accountId`、`platform`、`handle`、`name`、`deviceId`、`simSlot`、`note`、`context` | 新增（省略 `accountId`）或局部更新（传入 `accountId`）平台账号及运营档案。 |
+| `delete_account` | `accountId` | 删除 AgenMobi 里的一条账号记录（不影响手机上的 App 登录态）。 |
+| `acquire_device` | `deviceId`，可选 `timeoutMs`（默认 20000，最大 25000） | 排队获取并独占指定手机的 MCP 控制权（多 Agent FIFO 排队，人工接管时立即返回 `CONTROL_DENIED`）。 |
+| `release_device` | `deviceId` | 立即释放当前 MCP 会话对指定手机的独占权，唤醒队列中的下一个 Agent。 |
 | `get_screen` | `deviceId`，可选 `maxSize` | 返回 PNG 图片和 JSON 元数据。 |
 | `tap` | `deviceId`、`snapshotId`、`x`、`y` | 点击一次。 |
 | `long_press` | `deviceId`、`snapshotId`、`x`、`y`，可选 `durationMs`（300–3000，默认 800） | 原地按住。 |

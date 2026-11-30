@@ -76,7 +76,7 @@ for (const protocolVersion of ['2024-11-05', '2025-06-18']) {
       client.notify('notifications/initialized');
 
       const tools = (await client.request('tools/list')).result.tools;
-      assert.equal(tools.length, 26);
+      assert.equal(tools.length, 31);
       assert.equal(tools.some(tool => tool.name === 'get_a2a_agent_card'), false);
       for (const name of ['list_devices', 'list_workflows']) {
         const description = tools.find(tool => tool.name === name).description;
@@ -191,5 +191,89 @@ test('an outside MCP client lists saved workflows and triggers one on chosen dev
   } finally {
     client.close();
     await stop();
+  }
+});
+
+test('an outside MCP client creates, reads, patches, and deletes device and account context', async () => {
+  const { createAccounts } = await import('../src/main/accounts.mjs');
+  const { tools: mcpToolDefs } = await import('../src/shared/contracts.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'agenmobi-mcp-context-'));
+  const store = memoryStore({
+    devices: [{ id: 'd1', name: 'Pixel 8', platform: 'android', aliases: [{ serial: 's1' }], sims: [] }],
+    airplaySlots: [],
+    accounts: [],
+  });
+  const devicesMap = new Map([['d1', { id: 'd1', platform: 'android', status: 'online', record: store.read().devices[0] }]]);
+  const accounts = createAccounts({ store, adbPath: null, getDevice: id => devicesMap.get(id), changed: () => {} });
+
+  const stop = await startLocalRpc({
+    rendezvous: join(dir, 'rendezvous'), onDisconnect: () => {},
+    request: async (_client, name, input) => {
+      const parsed = mcpToolDefs[name].params.safeParse(input ?? {});
+      if (!parsed.success) throw Object.assign(new Error('INVALID_ARGUMENT'), { code: 'INVALID_ARGUMENT' });
+      const args = parsed.data;
+      if (name === 'list_accounts') return accounts.forMcp(args);
+      if (name === 'get_account') return accounts.getForMcp(args.accountId);
+      if (name === 'save_account') {
+        const { accountId, ...fields } = args;
+        if (accountId) return accounts.patch(accountId, fields);
+        const saved = await accounts.save({ ...fields, deviceId: fields.deviceId ?? null });
+        return { accountId: saved.accountId, account: accounts.getForMcp(saved.accountId) };
+      }
+      if (name === 'delete_account') return accounts.remove(args.accountId, { strict: true });
+      if (name === 'get_device_context') return accounts.deviceContextForMcp(args.deviceId);
+      if (name === 'update_device_context') return accounts.saveDeviceContext(args);
+      throw Object.assign(new Error('unexpected'), { code: 'INVALID_ARGUMENT' });
+    },
+  });
+  const client = mcpClient({ AGENMOBI_RENDEZVOUS: join(dir, 'rendezvous') });
+  try {
+    await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    client.notify('notifications/initialized');
+
+    const devUpdated = await client.call('update_device_context', {
+      deviceId: 'd1',
+      note: '主力内容机',
+      context: '# 设备说明\n- 美区网络\n- 每日发 1 条',
+    });
+    assert.equal(devUpdated.isError, false);
+    assert.equal(devUpdated.body.note, '主力内容机');
+
+    const created = await client.call('save_account', {
+      platform: 'xiaohongshu',
+      handle: 'xhs_dev_01',
+      name: '效率实测',
+      deviceId: 'd1',
+      note: 'AI 工具测评主号',
+      context: '## 内容方向\n只发 Mac 效率工具实测。\n## 规范\n禁用夸大宣传词。',
+    });
+    assert.equal(created.isError, false);
+    const accountId = created.body.accountId;
+
+    const patched = await client.call('save_account', { accountId, note: 'Mac 工具实测主号' });
+    assert.equal(patched.isError, false);
+    assert.equal(patched.body.account.note, 'Mac 工具实测主号');
+    assert.match(patched.body.account.context, /Mac 效率工具实测/);
+
+    const searched = await client.call('list_accounts', { query: '夸大宣传' });
+    assert.equal(searched.body.length, 1);
+    assert.equal(searched.body[0].accountId, accountId);
+    assert.equal(searched.body[0].hasContext, true);
+
+    const devCtx = await client.call('get_device_context', { deviceId: 'd1' });
+    assert.equal(devCtx.body.accounts.length, 1);
+    assert.match(devCtx.body.accounts[0].context, /只发 Mac 效率工具实测/);
+
+    const deleted = await client.call('delete_account', { accountId });
+    assert.equal(deleted.isError, false);
+    assert.equal(deleted.body.deleted, true);
+
+    const missing = await client.call('get_account', { accountId });
+    assert.equal(missing.isError, true);
+    assert.equal(missing.body.code, 'NOT_FOUND');
+  } finally {
+    client.close();
+    await stop();
+    await rm(dir, { recursive: true, force: true });
   }
 });

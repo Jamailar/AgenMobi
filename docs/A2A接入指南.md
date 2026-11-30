@@ -32,8 +32,16 @@ export AGENMOBI_A2A_CLIENTS_JSON='{"client-a":"<64位小写SHA-256哈希>","clie
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /v1/workflows` | 列出已保存的工作流及其变量、步骤和默认设备 |
-| `GET /v1/devices` | 列出当前已登记设备、在线状态与关联账号 |
-| `POST /v1/workflows/{workflow}/runs` | 按工作流 ID 或名称触发运行 |
+| `GET /v1/platforms` | 列出内置与自定义平台 ID 及名称 |
+| `GET /v1/devices` | 列出当前已登记设备、在线状态、设备说明摘要、`accounts` 与排队状态 |
+| `GET /v1/devices/{deviceId}/context` | 读取单台手机的完整上下文（`note`、Markdown `context`、SIM 卡及绑定账号完整规划） |
+| `PATCH /v1/devices/{deviceId}/context` | 局部更新单台手机的 `note` / `context` |
+| `GET /v1/accounts?platform=&deviceId=&query=&includeContext=` | 检索平台账号列表（支持关键词匹配及 `includeContext=true`） |
+| `POST /v1/accounts` | 新建平台账号与运营档案 |
+| `GET /v1/accounts/{accountId}` | 读取单个账号的完整档案与运营文档 `context` |
+| `PATCH /v1/accounts/{accountId}` | 局部更新账号信息或运营规划文档 |
+| `DELETE /v1/accounts/{accountId}` | 删除一条账号记录 |
+| `POST /v1/workflows/{workflow}/runs` | 按工作流 ID 或名称触发运行（同一手机多个任务自动按设备排队） |
 | `GET /v1/runs?workflow=&deviceId=&limit=` | 查询最近的工作流运行记录 |
 | `GET /v1/runs/{runId}` | 获取单次运行的状态、执行计划、步骤与结果 |
 | `POST /v1/runs/{runId}/respond` | 回答 `ask_user` 提问或批准/拒绝执行计划 |

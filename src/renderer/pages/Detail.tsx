@@ -314,14 +314,28 @@ function Row({ icon, label, hint, disabled, onClick }: { icon: IconName; label: 
 /** Who is signed in on this phone, and which SIM cards it holds. */
 function DeviceData({ device }: { device: Device }) {
   const { t } = useLocale();
-  const { state, openAccount, openSims } = useApp();
+  const { state, openAccount, openDeviceContext, openSims } = useApp();
   const { scan, scanning } = useScanDevice(device.id);
   const accounts = state.accounts.filter(account => account.deviceId === device.id);
   const missing = (device.installedPlatforms ?? []).filter(id => !accounts.some(account => account.platform === id));
   const sims = device.sims ?? [];
   const online = device.status === 'online';
+  const hasDeviceContext = Boolean(device.note?.trim() || device.context?.trim());
 
   return <>
+    <section>
+      <div className="row between">
+        <h2>{t('detail.deviceContext')}</h2>
+        <Button size="sm" variant="ghost" disabled={device.registered === false} onClick={() => openDeviceContext(device.id)}>
+          {hasDeviceContext ? t('common.edit') : t('common.add')}
+        </Button>
+      </div>
+      {device.note?.trim() && <p className="device-context-note">{device.note}</p>}
+      {device.context?.trim()
+        ? <p className="context-preview">{device.context}</p>
+        : !device.note?.trim() && <p className="hint">{t('detail.noDeviceContextHint')}</p>}
+    </section>
+
     <section>
       <div className="row between">
         <h2>{t('detail.accounts')}</h2>
@@ -329,9 +343,12 @@ function DeviceData({ device }: { device: Device }) {
       </div>
       {accounts.length ? <div className="rows">
         {accounts.map(account => <button key={account.id} type="button" className="row-btn acct-mini" onClick={() => openAccount(account.id)}
-          title={[translatePlatformName(account.platform, platformOf(account.platform, state.customPlatforms).name), account.name, account.note].filter(Boolean).join(' · ')}>
+          title={[translatePlatformName(account.platform, platformOf(account.platform, state.customPlatforms).name), account.name, account.note, account.context?.trim() ? account.context.trim().split(/\r?\n/)[0] : ''].filter(Boolean).join(' · ')}>
           <PlatformIcon platform={account.platform} size={20} />
-          <span className="grow ellipsis">{account.handle}</span>
+          <span className="ellipsis">{account.handle}</span>
+          {account.note && <span className="hint ellipsis grow">{account.note}</span>}
+          {!account.note && <span className="grow" />}
+          {account.context?.trim() && <Icon name="file" size={13} className="acct-doc-flag" />}
           {account.simSlot && <span className="hint">{t('common.slot', { slot: account.simSlot })}</span>}
         </button>)}
       </div> : <p className="hint">{t('detail.noAccountsHint')}</p>}

@@ -113,7 +113,8 @@ export function createRegistry({ store, adbPath, changed, transportChanged }) {
             const previous = draft.devices[index];
             // Keep what the person edited since this reconcile started: name and per-device data.
             draft.devices[index] = { ...record, name: previous.name, sims: previous.sims,
-              installedPlatforms: previous.installedPlatforms, scannedAt: previous.scannedAt, smsPairing: previous.smsPairing };
+              installedPlatforms: previous.installedPlatforms, scannedAt: previous.scannedAt, smsPairing: previous.smsPairing,
+              note: previous.note, context: previous.context, contextUpdatedAt: previous.contextUpdatedAt };
           }
         }
       });

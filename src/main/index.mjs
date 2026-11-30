@@ -32,7 +32,7 @@ import { xhsVideoPreset } from './xhs-video-preset.mjs';
 import { prepareXhsPublication } from './xhs-publication-request.mjs';
 import { createQrPairing } from './qr-pair.mjs';
 import { createWirelessReconnect, supportsWirelessReconnect } from './wireless-reconnect.mjs';
-import { accountInput, accountPlatformInput, createAccounts, platform, simInput, slot } from './accounts.mjs';
+import { accountInput, accountPlatformInput, createAccounts, deviceContextInput, platform, simInput, slot } from './accounts.mjs';
 import { createAirplay } from './airplay.mjs';
 import { readAppAccount } from './account-profile.mjs';
 import { createAirplayControllers } from './airplay-mouse.mjs';
@@ -151,6 +151,7 @@ const commands = {
   cancelPublishTask: publishTools.cancel_publish_task.params,
   saveAccount: shape(accountInput),
   saveAccountPlatform: shape(accountPlatformInput),
+  saveDeviceContext: shape(deviceContextInput),
   readAppAccount: shape({ ...deviceFields, platform }),
   deleteAccount: shape({ accountId: id }),
   saveSims: shape({ ...deviceFields, sims: z.array(simInput).max(4) }),
@@ -228,7 +229,14 @@ function airplayDeviceState() {
   return (airplay?.state() ?? []).map(device => {
     const slot = findAirplaySlot(device.id);
     const { phoneId, ...view } = device;
-    return { ...view, paired: view.paired && Boolean(airplayControllers?.token(slot.controllerId)), ...airplayVerification(slot) };
+    return {
+      ...view,
+      note: slot.note || '',
+      context: slot.context || '',
+      contextUpdatedAt: slot.contextUpdatedAt ?? null,
+      paired: view.paired && Boolean(airplayControllers?.token(slot.controllerId)),
+      ...airplayVerification(slot),
+    };
   });
 }
 
@@ -242,6 +250,9 @@ function state() {
       connection: device.row?.connectionType ?? null, address: device.row?.serial ?? null,
       registered: Boolean(device.record.aliases),
       canReconnect: Boolean(adbPath && supportsWirelessReconnect(device)),
+      note: device.record.note || '',
+      context: device.record.context || '',
+      contextUpdatedAt: device.record.contextUpdatedAt ?? null,
       sims: device.record.sims ?? [], installedPlatforms: device.record.installedPlatforms ?? [],
       scannedAt: device.record.scannedAt ?? null,
       sms: smsBridge?.state(device.id) ?? null,
@@ -675,6 +686,7 @@ async function invoke(name, input) {
     case 'cancelPublishTask': return publishAgent.cancel(args.taskId);
     case 'saveAccount': return accounts.save(args);
     case 'saveAccountPlatform': return accounts.savePlatform(args);
+    case 'saveDeviceContext': return accounts.saveDeviceContext(args);
     case 'deleteAccount': return accounts.remove(args.accountId);
     case 'pairSms': return smsBridge.pair(control.getDevice(args.deviceId), args.key);
     case 'listSms': return smsBridge.list(args.deviceId);
@@ -732,11 +744,66 @@ async function mcpRequest(client, name, input) {
     if (!parsed.success) throw fault('INVALID_ARGUMENT', `工作流参数无效：${parsed.error.issues.map(issue => `${issue.path.join('.')} ${issue.message}`).join('；')}`);
     return workflowRequest(name, parsed.data);
   }
-  // Account lookup is read-only bookkeeping and needs no device permission; everything else goes through control.
+  // Account & context ledger operations need no phone screen permission; everything else goes through control.
+  if (name === 'list_devices') {
+    const base = await control.mcp(client, name, input, jobs);
+    const registered = accounts.forMcp({});
+    const runs = deviceAgent.state();
+    const recordById = new Map(store.read().devices.map(item => [item.id, item]));
+    return {
+      devices: base.devices.map(item => {
+        const record = recordById.get(item.deviceId);
+        const active = runs.find(run => run.deviceId === item.deviceId && run.status === 'running');
+        const queued = runs.filter(run => run.deviceId === item.deviceId && run.status === 'queued');
+        return {
+          ...item,
+          ...(record?.note ? { note: record.note } : {}),
+          hasContext: Boolean(record?.context),
+          accounts: registered.filter(account => account.deviceId === item.deviceId)
+            .map(({ accountId, platform, platformName, handle, name: nickname, note, hasContext }) => ({
+              accountId, platform, platformName, handle,
+              ...(nickname ? { name: nickname } : {}),
+              ...(note ? { note } : {}),
+              hasContext,
+            })),
+          ...(active ? { activeRunId: active.id } : {}),
+          ...(queued.length ? { queuedCount: queued.length } : {}),
+        };
+      }),
+    };
+  }
   if (name === 'list_accounts') {
-    const parsed = mcpTools.list_accounts.params.safeParse(input);
-    if (!parsed.success) return Promise.reject(fault('INVALID_ARGUMENT', 'MCP 工具参数无效'));
-    return Promise.resolve(accounts.forMcp(parsed.data));
+    const parsed = mcpTools.list_accounts.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', 'MCP 工具参数无效');
+    return accounts.forMcp(parsed.data);
+  }
+  if (name === 'get_account') {
+    const parsed = mcpTools.get_account.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', 'MCP 工具参数无效');
+    return accounts.getForMcp(parsed.data.accountId);
+  }
+  if (name === 'save_account') {
+    const parsed = mcpTools.save_account.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', `账号参数无效：${parsed.error.issues.map(i => i.message).join('；')}`);
+    const { accountId, ...fields } = parsed.data;
+    if (accountId) return accounts.patch(accountId, fields);
+    const saved = await accounts.save({ ...fields, deviceId: fields.deviceId ?? null });
+    return { accountId: saved.accountId, account: accounts.getForMcp(saved.accountId) };
+  }
+  if (name === 'delete_account') {
+    const parsed = mcpTools.delete_account.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', 'MCP 工具参数无效');
+    return accounts.remove(parsed.data.accountId, { strict: true });
+  }
+  if (name === 'get_device_context') {
+    const parsed = mcpTools.get_device_context.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', 'MCP 工具参数无效');
+    return accounts.deviceContextForMcp(parsed.data.deviceId);
+  }
+  if (name === 'update_device_context') {
+    const parsed = mcpTools.update_device_context.params.safeParse(input ?? {});
+    if (!parsed.success) throw fault('INVALID_ARGUMENT', `设备说明参数无效：${parsed.error.issues.map(i => i.message).join('；')}`);
+    return accounts.saveDeviceContext(parsed.data);
   }
   return control.mcp(client, name, input, jobs);
 }
@@ -833,7 +900,9 @@ function workflowDevices() {
     const queued = runs.filter(run => run.deviceId === deviceId && run.status === 'queued');
     const waiting = runs.filter(run => run.deviceId === deviceId && run.confirmation);
     return { accounts: registered.filter(account => account.deviceId === deviceId)
-      .map(({ accountId, platform, name, handle }) => ({ accountId, platform, name, handle })),
+      .map(({ accountId, platform, platformName, name, handle, note, hasContext }) => ({
+        accountId, platform, platformName, name, handle, ...(note ? { note } : {}), hasContext,
+      })),
       busy: Boolean(active),
       ...(active ? { activeRunId: active.id } : {}),
       ...(queued.length ? { queuedRunIds: queued.map(run => run.id), queuedCount: queued.length } : {}),
@@ -843,13 +912,23 @@ function workflowDevices() {
     let available = true;
     let reason;
     try { describeDevice(device.id); } catch (error) { available = false; reason = error.message; }
-    return { deviceId: device.id, name: device.record.name, platform: device.platform === 'ios' ? 'ios' : 'android', available, ...(reason ? { reason } : {}), ...taskInfo(device.id) };
+    return {
+      deviceId: device.id, name: device.record.name, platform: device.platform === 'ios' ? 'ios' : 'android',
+      ...(device.record.note ? { note: device.record.note } : {}),
+      hasContext: Boolean(device.record.context),
+      available, ...(reason ? { reason } : {}), ...taskInfo(device.id),
+    };
   });
   const iphones = readAirplaySlots().map(slot => {
     let available = true;
     let reason;
     try { describeDevice(slot.id); } catch (error) { available = false; reason = error.message; }
-    return { deviceId: slot.id, name: slot.name, platform: 'ios', available, ...(reason ? { reason } : {}), ...taskInfo(slot.id) };
+    return {
+      deviceId: slot.id, name: slot.name, platform: 'ios',
+      ...(slot.note ? { note: slot.note } : {}),
+      hasContext: Boolean(slot.context),
+      available, ...(reason ? { reason } : {}), ...taskInfo(slot.id),
+    };
   });
   return [...devices, ...iphones];
 }
@@ -998,7 +1077,18 @@ async function syncWorkflowApi() {
       handlers: { ...handlers, run: runXhsPresetFromA2a } }),
     handlers: {
       listWorkflows: () => workflowRequest('list_workflows'),
+      listPlatforms: () => accounts.listPlatformsForMcp(),
       listDevices: () => ({ devices: workflowDevices() }),
+      getDeviceContext: deviceId => accounts.deviceContextForMcp(deviceId),
+      updateDeviceContext: args => accounts.saveDeviceContext(args),
+      listAccounts: args => accounts.forMcp(args),
+      getAccount: accountId => accounts.getForMcp(accountId),
+      createAccount: async args => {
+        const saved = await accounts.save({ ...args, deviceId: args.deviceId ?? null });
+        return { accountId: saved.accountId, account: accounts.getForMcp(saved.accountId) };
+      },
+      updateAccount: (accountId, args) => accounts.patch(accountId, args),
+      deleteAccount: accountId => accounts.remove(accountId, { strict: true }),
       run: args => runWorkflowFromOutside(args),
       publishVideo: args => publishVideoFromA2a(args),
       publishImages: args => publishImagesFromA2a(args),

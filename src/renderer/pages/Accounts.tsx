@@ -38,7 +38,7 @@ export function AccountsPage() {
       if (!term) return true;
       const pf = platformOf(account.platform, state.customPlatforms);
       const pfLabel = pf.id.startsWith('custom-') ? pf.name : translatePlatformName(pf.id, pf.name);
-      return [account.handle, account.name, account.note, deviceOf(account)?.name ?? '', pf.name, pfLabel]
+      return [account.handle, account.name, account.note, account.context ?? '', deviceOf(account)?.name ?? '', pf.name, pfLabel]
         .some(value => value.toLowerCase().includes(term));
     })
     .sort((a, b) => allPlatforms.findIndex(item => item.id === a.platform) - allPlatforms.findIndex(item => item.id === b.platform)
@@ -119,12 +119,16 @@ function AccountRow({ account, device, picked, onToggle }: { account: Account; d
   const platformLabel = platform.id.startsWith('custom-') ? platform.name : translatePlatformName(platform.id, platform.name);
   const online = device?.status === 'online';
   const sim = device?.sims?.find(item => item.slot === account.simSlot);
+  const docPreview = account.context?.trim().split(/\r?\n/).slice(0, 4).join('\n');
   return <div className={`acct-row${picked ? ' picked' : ''}`} role="row">
     <label className="acct-check" role="cell"><input type="checkbox" checked={picked} onChange={onToggle} aria-label={t('accounts.selectAccountAria', { handle: account.handle })} /></label>
-    <button type="button" className="acct-main" role="cell" onClick={() => openAccount(account.id)} title={t('common.edit')}>
+    <button type="button" className="acct-main" role="cell" onClick={() => openAccount(account.id)} title={docPreview || t('common.edit')}>
       <PlatformIcon platform={account.platform} size={28} />
       <span className="acct-id">
-        <strong>{account.handle}</strong>
+        <span className="acct-title-line">
+          <strong>{account.handle}</strong>
+          {account.context?.trim() && <span className="acct-doc-flag" title={docPreview}><Icon name="file" size={13} /></span>}
+        </span>
         <span className="muted">{[platformLabel, account.name, account.note].filter(Boolean).join(' · ')}</span>
       </span>
     </button>

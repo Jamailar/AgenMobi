@@ -9,7 +9,7 @@ import type { AirplayDevice } from '../types';
 
 export function AirplayDetail({ device }: { device: AirplayDevice }) {
   const { t } = useLocale();
-  const { run, rename, forget } = useApp();
+  const { run, rename, forget, openDeviceContext } = useApp();
   const ready = device.status === 'online' && device.paired && device.verified && Boolean(device.pointerReady);
   const [panel, setPanel] = useState<'control' | 'ai'>(ready ? 'ai' : 'control');
   useEffect(() => {
@@ -28,6 +28,7 @@ export function AirplayDetail({ device }: { device: AirplayDevice }) {
       <button type="button" className="crumb-name" title={t('app.renameTitle')} onClick={() => rename(device.id)}>{device.name}</button>
     </div>
     <Menu items={[
+      { label: t('detail.deviceContext'), icon: 'file', onSelect: () => openDeviceContext(device.id) },
       { label: t('app.renameTitle'), icon: 'edit', onSelect: () => rename(device.id) },
       { label: t('table.removeDevice'), icon: 'trash', danger: true, onSelect: () => forget(device.id) },
     ]} /></header>

@@ -26,6 +26,7 @@ export interface AppApi {
   forget(deviceId: string): void;
   /** Add (no id) or edit an account; `deleting` opens straight to the delete confirmation. */
   openAccount(accountId?: string, preset?: { platform?: PlatformId; deviceId?: string }, deleting?: boolean): void;
+  openDeviceContext(deviceId: string): void;
   openSims(deviceId: string): void;
   openSms(): void;
   openBalanceQuery(): void;
