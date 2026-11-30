@@ -45,15 +45,17 @@ const system = `你是 AgenMobi 内置的手机执行器，作用范围是当前
 如实汇报：不要猜测成功。完成、无法继续或结果不明时分别用 finish_task 的 succeeded、blocked、unknown 汇报。`;
 
 const MAX_ACTIVE = 2;
+const MAX_QUEUED_PER_DEVICE = 16;
 const MAX_STEPS = 100;
 const MAX_SNAPSHOT_RECOVERIES = 2;
 const RUN_TIMEOUT_MS = 15 * 60_000;
 const ratios = { '1:1': [1, 1], '3:4': [3, 4], '4:5': [4, 5], '9:16': [9, 16], '4:3': [4, 3], '16:9': [16, 9] };
 
-function summarize(run) {
+function summarize(run, queuePosition = 0) {
   const { id, deviceId, prompt, source, status, message, createdAt, startedAt, finishedAt, templateId, scheduleId, confirmation,
     attachments, plan, steps, approval, requestId, answers, presetState, result } = run;
   return { id, deviceId, prompt, source, status, message, createdAt, ...(requestId ? { requestId } : {}),
+    ...(queuePosition > 0 ? { queuePosition } : {}),
     ...(answers?.length ? { answers } : {}), ...(result ? { result } : {}),
     ...(startedAt ? { startedAt } : {}), ...(finishedAt ? { finishedAt } : {}),
     ...(templateId ? { templateId } : {}), ...(scheduleId ? { scheduleId } : {}),
@@ -96,10 +98,20 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
   const waiting = [];
   const records = () => store.read().deviceAgentRuns ?? [];
 
+  const runningFor = deviceId => [...active.values()].some(run => !run.queued && run.deviceId === deviceId);
+  const activeCountFor = deviceId => [...active.values()].filter(run => run.deviceId === deviceId).length;
+  const queuePositionFor = run => {
+    if (run.status !== 'queued') return 0;
+    const sameDevice = waiting.filter(item => item.deviceId === run.deviceId);
+    const index = sameDevice.indexOf(run);
+    return index !== -1 ? index + 1 : sameDevice.length + 1;
+  };
+  const summarizeRun = run => summarize(run, queuePositionFor(run));
+
   function state() {
-    const pending = [...active.values()].map(summarize);
+    const pending = [...active.values()].map(summarizeRun);
     const activeIds = new Set(pending.map(run => run.id));
-    return [...records().filter(run => !activeIds.has(run.id)).map(summarize), ...pending];
+    return [...records().filter(run => !activeIds.has(run.id)).map(run => summarize(run)), ...pending];
   }
 
   function card(run, kind, summary) {
@@ -154,7 +166,8 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
     if (run.finished || run.abort.signal.aborted) return;
     run.abort.abort(reason);
     if (run.wake) {
-      waiting.splice(waiting.indexOf(run), 1);
+      const index = waiting.indexOf(run);
+      if (index !== -1) waiting.splice(index, 1);
       run.wake();
     }
     run.client.destroyed = true;
@@ -874,8 +887,10 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
   const runningCount = () => [...active.values()].filter(run => !run.queued).length;
 
   function pump() {
-    while (waiting.length && runningCount() < MAX_ACTIVE) {
-      const next = waiting.shift();
+    for (let i = 0; i < waiting.length && runningCount() < MAX_ACTIVE; ) {
+      const next = waiting[i];
+      if (runningFor(next.deviceId)) { i++; continue; }
+      waiting.splice(i, 1);
       next.queued = false;
       next.wake();
     }
@@ -915,7 +930,7 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
         item.presetState.resumable !== false && item.status === 'blocked');
       if (paused) return resume(deviceId, paused.id, { fromStart: true });
     }
-    if ([...active.values()].some(run => run.deviceId === deviceId)) throw fault('DEVICE_BUSY', '这台设备上已有 AI 任务');
+    if (activeCountFor(deviceId) >= MAX_QUEUED_PER_DEVICE + 1) throw fault('DEVICE_BUSY', '这台设备的 AI 任务队列已满，请稍后再试');
     const imagePublication = videoTask?.operation === 'xhs_publish_images';
     const route = imagePublication ? undefined : resolveXhsVideoRoute({ templateId, workflowTemplate, prompt, message, files, urls, videoTask, xiaohongshu });
     const preset = imagePublication || Boolean(route);
@@ -971,13 +986,15 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
       await workspace.remove().catch(() => {});
       throw error;
     }
-    const queued = runningCount() >= MAX_ACTIVE;
+    const deviceBusy = [...active.values()].some(run => run.deviceId === deviceId);
+    const queued = deviceBusy || runningCount() >= MAX_ACTIVE;
     const createdAt = new Date().toISOString();
     const attachments = { files: workspace.attached().map(({ name, kind, size, path }) => ({ name, kind, size, path })), urls: workspace.urls() };
     const run = { id, deviceId, prompt, source, createdAt, queued, approval, info, workspace, attachments,
       ...(queued ? {} : { startedAt: createdAt }), ...(templateId ? { templateId } : {}), ...(scheduleId ? { scheduleId } : {}),
       ...(requestId ? { requestId } : {}), callbackUrl, externalApproval, declaration, ...(videoTask ? { videoTask } : {}),
-      status: queued ? 'queued' : 'running', message: queued ? '排队中，等待其他 AI 任务结束…' : '正在理解你的要求…',
+      status: queued ? 'queued' : 'running',
+      message: queued ? (deviceBusy ? '排队中，等待当前手机上的 AI 任务结束…' : '排队中，等待其他 AI 任务结束…') : '正在理解你的要求…',
       client: { destroyed: false }, abort: new AbortController(), model, api: connection.api };
     if (preset) {
       run.presetState = { page: '准备素材', next: '核对目标账号与文案', content, declarationValue: declaration,
@@ -1018,7 +1035,7 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
   }
 
   function launch(run) {
-    const accepted = summarize(run);
+    const accepted = summarizeRun(run);
     run.done = begin(run).catch(error => {
       console.error('Could not save device Agent result:', error?.code ?? error?.name);
       const failed = { ...run, status: 'unknown', message: '任务结果保存失败，请核对手机。' };
@@ -1031,7 +1048,8 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
 
   async function resume(deviceId, id, { fromStart = false, retryImagePreflight = false } = {}) {
     if (!fromStart && starting.has(deviceId)) throw fault('DEVICE_BUSY', '这台设备正在接收 AI 任务');
-    if ([...active.values()].some(run => run.deviceId === deviceId)) throw fault('DEVICE_BUSY', '这台设备上已有 AI 任务');
+    if (active.has(id)) throw fault('DEVICE_BUSY', '这个任务已在运行或排队中');
+    if (activeCountFor(deviceId) >= MAX_QUEUED_PER_DEVICE + 1) throw fault('DEVICE_BUSY', '这台设备的 AI 任务队列已满，请稍后再试');
     const previous = records().find(item => item.id === id && item.deviceId === deviceId && item.presetState);
     if (!previous) throw fault('NOT_FOUND', '找不到可以继续的发布准备任务');
     const state = previous.presetState;
@@ -1051,11 +1069,12 @@ export function createDeviceAgent({ store, providers, reserve, describe, workspa
     }
     const connection = providers.resolve();
     const model = modelFor ? modelFor(connection) : createAgentModel(connection, connection.modelId);
-    const queued = runningCount() >= MAX_ACTIVE;
+    const deviceBusy = [...active.values()].some(run => run.deviceId === deviceId);
+    const queued = deviceBusy || runningCount() >= MAX_ACTIVE;
     const fields = { status: queued ? 'queued' : 'running', finishedAt: null, ...(previous.videoTask ? { confirmation: null, result: null } : {}),
       ...(retryImagePreflight ? { preflightRetried: true } : {}),
       ...(recoveringEmptyAlbum ? { recoveringEmptyAlbum: true } : {}),
-      message: queued ? '排队中，等待手机 AI 任务结束…' : '正在重新核对当前页面…' };
+      message: queued ? (deviceBusy ? '排队中，等待当前手机上的 AI 任务结束…' : '排队中，等待其他 AI 任务结束…') : '正在重新核对当前页面…' };
     const run = { ...structuredClone(previous), ...fields, info, queued, workspace: workspaceFor(id),
       steps: [...(previous.steps ?? [])], client: { destroyed: false }, abort: new AbortController(), model, api: connection.api };
     if (operation === 'xhs_prepare_video') {

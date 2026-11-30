@@ -43,6 +43,18 @@ export const tools = {
     description: '列出登记的平台账号及其所在设备。可按平台或 deviceId 筛选。安卓账号可返回应用包名；iPhone 的 Bundle ID 用 list_apps 查询。',
     params: z.object({ platform: accountPlatformId.optional(), deviceId: id.optional() }).strict(), read: true,
   },
+  acquire_device: {
+    description: '排队获取并独占指定手机的 MCP 控制权（多 Agent 协同防止冲突）。若设备正被其他 AI 或任务占用，会按先来先服务排队等待，直到获得控制权或超时；被人工接管时立即返回 CONTROL_DENIED。用完后调用 release_device 立即释放。',
+    params: z.object({
+      ...deviceRef,
+      timeoutMs: z.number().int().min(1000).max(25_000).default(20_000)
+        .describe('排队等待的最长毫秒数，默认 20000（最大 25000）。'),
+    }).strict(),
+  },
+  release_device: {
+    description: '立即释放当前 MCP 会话对指定手机的独占控制权，让排队中的下一个 Agent 接手。',
+    params: z.object(deviceRef).strict(),
+  },
   get_screen: {
     description: '获取指定设备当前画面的 PNG 截图和单次使用的 snapshotId。返回的 width/height 就是 tap、swipe、long_press 的坐标空间。'
       + `默认把长边缩到 ${screenshotDefaults.maxSize} 像素以内且总像素不超过 ${screenshotDefaults.maxPixels}，以免模型再次缩放导致坐标偏差；`

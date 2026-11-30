@@ -18,6 +18,7 @@ const humanActive = () => fault('DEVICE_BUSY', '用户正在手动操作这台�
 export const HUMAN_HOLD_MS = 10_000;
 export const AI_IDLE_MS = 30_000;
 const SNAPSHOT_TTL_MS = 60_000;
+const MAX_WAITERS_PER_DEVICE = 16;
 const basicCapabilities = ['get_screen', 'tap', 'long_press', 'swipe', 'type_text', 'press_key', 'launch_app', 'list_apps'];
 const androidCapabilities = [...basicCapabilities, 'send_images', 'get_job', 'retry_job'];
 
@@ -44,6 +45,7 @@ function issueText(error) {
 export function createControl({ devices, sessions, adbPath, changed, screenReady = ensureScreenReady,
   capture = captureScreen, resizePng = null, listApps = listLaunchableApps, readUiTree = readAndroidUiTree }) {
   let group = null;
+  const waiters = new Map();
 
   function getDevice(id) {
     const device = devices.get(id);
@@ -55,7 +57,56 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     if (device.status !== 'online' || !device.row) throw fault('DEVICE_OFFLINE', '设备离线或尚未登记');
   }
 
-  function revoke(device) {
+  function removeWaiter(deviceId, waiter) {
+    const queue = waiters.get(deviceId);
+    if (!queue) return;
+    const index = queue.indexOf(waiter);
+    if (index !== -1) queue.splice(index, 1);
+    clearTimeout(waiter.timer);
+    if (!queue.length) waiters.delete(deviceId);
+  }
+
+  function rejectWaiters(deviceId, error) {
+    const queue = waiters.get(deviceId);
+    if (!queue?.length) return;
+    waiters.delete(deviceId);
+    for (const waiter of queue) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+  }
+
+  function deviceFreeForAi(device, client) {
+    return device.status === 'online' && Boolean(device.row) &&
+      (!device.owner || device.owner === client) &&
+      !device.busy && !device.gesture && !device.takingOver &&
+      !group?.members.has(device.id) && !humanHolds(device);
+  }
+
+  function wakeWaiters(device) {
+    const queue = waiters.get(device.id);
+    if (!queue?.length) return;
+    if (device.status !== 'online' || !device.row) {
+      rejectWaiters(device.id, fault('DEVICE_OFFLINE', '设备离线或连接已变化'));
+      return;
+    }
+    if (!deviceFreeForAi(device, null)) return;
+    while (queue.length) {
+      const waiter = queue.shift();
+      clearTimeout(waiter.timer);
+      if (waiter.client.destroyed) continue;
+      if (!queue.length) waiters.delete(device.id);
+      device.owner = waiter.client;
+      scheduleRelease(device, waiter.client);
+      sessions.sync(device);
+      changed();
+      waiter.resolve({ acquired: true, deviceId: device.id, waitedMs: Date.now() - waiter.startedAt });
+      return;
+    }
+    waiters.delete(device.id);
+  }
+
+  function revoke(device, { rejectQueueError } = {}) {
     const lease = device.agentLease;
     device.agentLease = null;
     device.aiJobAbort?.abort();
@@ -70,6 +121,8 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     if (lease) {
       try { lease.onRevoked(); } catch (error) { console.error('Agent revocation callback failed:', error); }
     }
+    if (rejectQueueError) rejectWaiters(device.id, rejectQueueError);
+    else wakeWaiters(device);
   }
 
   function beginWrite(device) {
@@ -93,6 +146,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       finally {
         device.activeSource = null;
         if (device.takingOver) { device.takingOver = false; changed(); }
+        if (!device.owner && !device.busy && !device.takingOver) wakeWaiters(device);
       }
     });
     device.tail = run.catch(() => {}).finally(() => { device.queued--; });
@@ -119,6 +173,10 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       if (device) sessions.sync(device);
     }
     changed();
+    for (const id of previous.members.keys()) {
+      const device = devices.get(id);
+      if (device) wakeWaiters(device);
+    }
   }
 
   function exclude(device, reason) {
@@ -143,7 +201,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
   function onTransportChanged(device) {
     cancelGesture(device);
     exclude(device, '设备连接已变化');
-    revoke(device);
+    revoke(device, { rejectQueueError: fault('DEVICE_OFFLINE', '设备连接已变化') });
     device.geometryRevision++;
     device.rotation = null;
     device.size = null;
@@ -359,10 +417,16 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     const device = getDevice(id);
     exclude(device, '已人工接管');
     device.humanAt = Date.now();
-    revoke(device);
+    revoke(device, { rejectQueueError: fault('CONTROL_DENIED', '这台设备已被人工接管') });
   }
 
   function disconnect(client) {
+    for (const [deviceId, queue] of [...waiters.entries()]) {
+      for (const waiter of queue.filter(item => item.client === client)) {
+        removeWaiter(deviceId, waiter);
+        waiter.reject(fault('CONNECTION_LOST', '连接已断开'));
+      }
+    }
     for (const device of devices.values()) if (device.owner === client) revoke(device);
   }
 
@@ -454,6 +518,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
   function describe(device, client) {
     const online = device.status === 'online' && Boolean(device.row);
     const heldByOther = Boolean(device.owner && device.owner !== client);
+    const queuedWaiters = waiters.get(device.id)?.length ?? 0;
     const unavailableReason = !online ? 'DEVICE_OFFLINE'
       : heldByOther || device.busy || device.gesture || group?.members.has(device.id) ||
         (!device.owner && (device.takingOver || humanHolds(device))) ? 'DEVICE_BUSY' : null;
@@ -464,6 +529,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       status: device.status, connection: device.row?.connectionType ?? null, serial: device.row?.serial ?? null,
       rotation: device.rotation ?? null,
       controlledBy: device.owner ? (device.owner === client ? 'this_session' : 'another_session') : null,
+      ...(queuedWaiters ? { queuedWaiters } : {}),
       aiAvailable: !unavailableReason, unavailableReason,
       capabilities: device.platform === 'ios' ? basicCapabilities : androidCapabilities,
     };
@@ -480,6 +546,45 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       return { devices: [...devices.values()].filter(device => device.record.aliases).map(device => describe(device, client)) };
     }
     const device = getDevice(args.deviceId);
+    if (name === 'release_device') {
+      if (device.owner === client && !device.agentLease) {
+        revoke(device);
+        return { released: true, deviceId: device.id };
+      }
+      return { released: false, deviceId: device.id, reason: device.owner ? 'HELD_BY_ANOTHER_SESSION' : 'NOT_HELD' };
+    }
+    if (name === 'acquire_device') {
+      requireOnline(device);
+      if (client.destroyed) throw noPermission();
+      if (device.owner === client) {
+        scheduleRelease(device, client);
+        return { acquired: true, deviceId: device.id, waitedMs: 0 };
+      }
+      if (!device.owner && (device.takingOver || humanHolds(device))) throw humanActive();
+      const queue = waiters.get(device.id) ?? [];
+      if (deviceFreeForAi(device, client) && queue.length === 0) {
+        device.owner = client;
+        scheduleRelease(device, client);
+        sessions.sync(device);
+        changed();
+        return { acquired: true, deviceId: device.id, waitedMs: 0 };
+      }
+      if (queue.length >= MAX_WAITERS_PER_DEVICE) throw fault('DEVICE_BUSY', '设备排队人数已满，请稍后再试');
+      return new Promise((resolve, reject) => {
+        const startedAt = Date.now();
+        const waiter = { client, resolve, reject, startedAt, timer: null };
+        waiter.timer = setTimeout(() => {
+          removeWaiter(device.id, waiter);
+          resolve({
+            acquired: false, deviceId: device.id, reason: 'DEVICE_BUSY',
+            controlledBy: device.owner ? 'another_session' : null,
+            queuedWaiters: waiters.get(device.id)?.length ?? 0,
+          });
+        }, args.timeoutMs);
+        queue.push(waiter);
+        waiters.set(device.id, queue);
+      });
+    }
     const permission = device.permissionRevision;
     if (name === 'get_job') {
       checkAiPermission(device, client, permission);
@@ -641,7 +746,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       if (!readOnly) beginWrite(device);
       changed();
       try { return await operation({ ...device.row, assertCurrent, signal: abort?.signal }); }
-      finally { device.aiJobAbort = undefined; device.busy = false; changed(); }
+      finally { device.aiJobAbort = undefined; device.busy = false; changed(); wakeWaiters(device); }
     });
     if (ai) work.finally(() => scheduleRelease(device, ai.client)).catch(() => {});
     return work;

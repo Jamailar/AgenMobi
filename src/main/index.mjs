@@ -829,11 +829,14 @@ function workflowDevices() {
   const registered = accounts.forMcp({});
   const runs = deviceAgent.state();
   const taskInfo = deviceId => {
-    const active = runs.find(run => run.deviceId === deviceId && (run.status === 'running' || run.status === 'queued'));
+    const active = runs.find(run => run.deviceId === deviceId && run.status === 'running');
+    const queued = runs.filter(run => run.deviceId === deviceId && run.status === 'queued');
     const waiting = runs.filter(run => run.deviceId === deviceId && run.confirmation);
     return { accounts: registered.filter(account => account.deviceId === deviceId)
       .map(({ accountId, platform, name, handle }) => ({ accountId, platform, name, handle })),
-      ...(active ? { activeRunId: active.id, available: false, reason: '此手机已有 AI 任务' } : {}),
+      busy: Boolean(active),
+      ...(active ? { activeRunId: active.id } : {}),
+      ...(queued.length ? { queuedRunIds: queued.map(run => run.id), queuedCount: queued.length } : {}),
       ...(waiting.length ? { waitingRunIds: waiting.map(run => run.id) } : {}) };
   };
   const devices = [...registry.devices.values()].filter(device => device.record.aliases).map(device => {

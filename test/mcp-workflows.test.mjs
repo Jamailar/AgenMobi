@@ -76,7 +76,7 @@ for (const protocolVersion of ['2024-11-05', '2025-06-18']) {
       client.notify('notifications/initialized');
 
       const tools = (await client.request('tools/list')).result.tools;
-      assert.equal(tools.length, 24);
+      assert.equal(tools.length, 26);
       assert.equal(tools.some(tool => tool.name === 'get_a2a_agent_card'), false);
       for (const name of ['list_devices', 'list_workflows']) {
         const description = tools.find(tool => tool.name === name).description;

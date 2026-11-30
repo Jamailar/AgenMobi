@@ -172,7 +172,7 @@ test('a supported 小红书 intent forces discovery and hides unrestricted touch
   assert.equal(result.checkpoint.resumable, true);
 });
 
-test('device agent queues runs beyond the concurrency limit and cancels queued runs', async () => {
+test('device agent queues runs per device and beyond concurrency limit, and cancels queued runs', async () => {
   const store = memoryStore({ deviceAgentRuns: [] });
   const reserved = [];
   const root = await mkdtemp(join(tmpdir(), 'agenmobi-test-'));
@@ -184,8 +184,16 @@ test('device agent queues runs beyond the concurrency limit and cancels queued r
   assert.equal(first.accepted.status, 'running');
   assert.equal(second.accepted.status, 'running');
   assert.equal(third.accepted.status, 'queued');
-  await assert.rejects(agent.start({ deviceId: 'a', prompt: 'again' }), /已有 AI 任务/);
-  await Promise.all([first.done, second.done, third.done]);
+  const queuedSameDevice = await agent.start({ deviceId: 'a', prompt: 'again' });
+  assert.equal(queuedSameDevice.accepted.status, 'queued');
+  assert.equal(queuedSameDevice.accepted.queuePosition, 1);
+  const queuedSameDevice2 = await agent.start({ deviceId: 'a', prompt: 'third on a' });
+  assert.equal(queuedSameDevice2.accepted.status, 'queued');
+  assert.equal(queuedSameDevice2.accepted.queuePosition, 2);
+  await agent.cancel(queuedSameDevice2.accepted.id);
+  const cancelledSame = await queuedSameDevice2.done;
+  assert.equal(cancelledSame.status, 'cancelled');
+  await Promise.all([first.done, second.done, third.done, queuedSameDevice.done]);
   assert.deepEqual(reserved, [], 'a run that never touches the phone never reserves it');
   assert.ok(store.read().deviceAgentRuns.every(run => run.finishedAt));
 
@@ -201,6 +209,51 @@ test('device agent queues runs beyond the concurrency limit and cancels queued r
 
   await agent.clearHistory('a');
   assert.ok(!store.read().deviceAgentRuns.some(run => run.deviceId === 'a'));
+});
+
+test('device agent never overlaps same-device runs and avoids head-of-line blocking for idle devices', async () => {
+  const store = memoryStore({ deviceAgentRuns: [] });
+  const root = await mkdtemp(join(tmpdir(), 'agenmobi-queue-order-'));
+  const events = [];
+  let signalA1Started;
+  const a1Started = new Promise(resolve => { signalA1Started = resolve; });
+  let releaseA1;
+  const model = new MockLanguageModelV4({
+    doGenerate: async opts => {
+      const promptText = JSON.stringify(opts.prompt);
+      if (promptText.includes('first-a')) {
+        events.push('a1:start');
+        signalA1Started();
+        await new Promise(resolve => { releaseA1 = resolve; });
+        events.push('a1:end');
+      } else if (promptText.includes('second-a')) {
+        events.push('a2:start');
+      } else if (promptText.includes('idle-b')) {
+        events.push('b1:start');
+      }
+      return { content: [{ type: 'text', text: 'ok' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] };
+    },
+  });
+  const agent = createDeviceAgent({
+    store, changed: () => {}, providers: { resolve: () => ({ api: 'responses' }) }, modelFor: () => model,
+    describe: deviceId => ({ name: deviceId, tools: ['tap'] }),
+    workspaceFor: id => createWorkspace({ root: join(root, id) }),
+    reserve: () => ({ check() {}, release() {}, call: async () => ({}) }),
+  });
+
+  const a1 = await agent.start({ deviceId: 'a', prompt: 'first-a' });
+  const a2 = await agent.start({ deviceId: 'a', prompt: 'second-a' });
+  const b1 = await agent.start({ deviceId: 'b', prompt: 'idle-b' });
+  assert.equal(a1.accepted.status, 'running');
+  assert.equal(a2.accepted.status, 'queued');
+  assert.equal(a2.accepted.queuePosition, 1);
+  assert.equal(b1.accepted.status, 'running', 'idle device starts immediately without waiting behind device a');
+
+  await Promise.all([b1.done, a1Started]);
+  assert.equal(events.includes('a2:start'), false, 'second run on device a must wait until first run finishes');
+  releaseA1();
+  await Promise.all([a1.done, a2.done]);
+  assert.ok(events.indexOf('a1:end') < events.indexOf('a2:start'));
 });
 
 test('a run reads attachments, waits for plan approval, then takes the phone and sends images', async () => {
