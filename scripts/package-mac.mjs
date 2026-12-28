@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { execFile as execFileCallback } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { prepareMedia } from './prepare-media.mjs';
 import { packager } from '@electron/packager';
 
 const execFile = promisify(execFileCallback);
@@ -43,7 +44,7 @@ async function getLicense() {
 }
 
 if (process.platform !== 'darwin') throw new Error('macOS packaging requires a macOS host');
-const arch = process.arch;
+const arch = process.argv[2] || process.arch;
 if (arch !== 'arm64' && arch !== 'x64') throw new Error(`Unsupported macOS architecture: ${arch}`);
 
 const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
@@ -70,7 +71,7 @@ try {
 const adbArchs = (await execFile('lipo', ['-archs', adbSource])).stdout.trim().split(/\s+/);
 if (!adbArchs.includes(arch === 'x64' ? 'x86_64' : arch)) throw new Error(`Bundled adb lacks ${arch}: ${adbArchs.join(' ')}`);
 const license = await getLicense();
-await execFile(join(root, 'native-bluetooth/build.sh'), []);
+await execFile(join(root, 'native-bluetooth/build.sh'), [arch === 'x64' ? 'x86_64' : arch]);
 const helperSource = join(root, '.m0', 'native-bluetooth', 'AgenMobiMacMouse.app');
 await requireFile(join(helperSource, 'Contents', 'MacOS', 'AgenMobiMacMouse'));
 await requireFile(join(helperSource, 'Contents', 'Resources', 'HID-MIT-LICENSE.txt'));
@@ -112,6 +113,7 @@ const helperDestination = join(resources, 'native-bluetooth', 'AgenMobiMacMouse.
 await mkdir(join(resources, 'native-bluetooth'), { recursive: true });
 await execFile('ditto', [helperSource, helperDestination]);
 await execFile('codesign', ['--verify', '--deep', '--strict', helperDestination]);
+await prepareMedia(arch, join(app, 'Contents'));
 const mcpEntry = join(resources, 'app', 'src', 'mcp', 'index.mjs');
 await requireFile(mcpEntry);
 await requireFile(join(resources, 'app', 'assets', 'icon', 'icon-512.png'));
@@ -132,6 +134,26 @@ for (const name of ['NOTICE.txt', 'source.properties']) {
 }
 console.log(`Bundled ${(await execFile(bundledAdb, ['version'])).stdout.split('\n')[0]}`);
 
+// Seal local builds inside out after copying the final native tools. No developer
+// identity is selected here. Distribution still requires Developer ID + notarization.
+const frameworks = join(app, 'Contents', 'Frameworks');
+const signLocal = file => execFile('codesign', ['--force', '--sign', '-', file]);
+for (const name of await readdir(frameworks)) {
+  const bundle = join(frameworks, name);
+  if (name.endsWith('.framework')) {
+    for (const directory of ['Helpers', 'Libraries']) {
+      const binaries = join(bundle, 'Versions', 'A', directory);
+      for (const child of await readdir(binaries).catch(() => [])) {
+        if (child.endsWith('.dylib') || directory === 'Helpers') await signLocal(join(binaries, child));
+      }
+    }
+    if (name === 'Squirrel.framework') await signLocal(join(bundle, 'Versions/A/Resources/ShipIt'));
+    await signLocal(bundle);
+  } else if (name.endsWith('.app')) await signLocal(bundle);
+}
+await signLocal(app);
+await execFile('codesign', ['--verify', '--deep', '--strict', app]);
+
 const dmg = join(releases, `AgenMobi-${packageJson.version}-darwin-${arch}.dmg`);
 const staging = await mkdtemp(join(releases, '.dmg-'));
 try {
@@ -150,4 +172,4 @@ try {
 
 console.log(`App: ${app}`);
 console.log(`DMG: ${dmg}`);
-console.log('Unsigned local test build; distribution requires signing and notarization.');
+console.log('Ad hoc local build. Public distribution requires Developer ID signing and notarization.');
