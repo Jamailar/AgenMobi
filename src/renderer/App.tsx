@@ -1,3 +1,4 @@
+import { MediaPage } from './pages/Media';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppContext, useApp, type AppApi } from './app-context';
 import { BrandMark } from './icons';
@@ -175,7 +176,7 @@ function Shell() {
           <Button size="sm" variant="secondary" onClick={() => void run('stopGroup', undefined, t('app.syncStopped'))}>{t('common.stop')}</Button>
         </div>}
         {focus ? <DetailPage key={focus.id} device={focus} /> : airplayFocus ? <AirplayDetail key={airplayFocus.id} device={airplayFocus} /> : page === 'devices' ? <DevicesPage /> : page === 'accounts' ? <AccountsPage />
-          : page === 'ai' ? <AiPage /> : <SettingsPage />}
+          : page === 'media' ? <MediaPage /> : page === 'ai' ? <AiPage /> : <SettingsPage />}
       </div>
     </div>
 

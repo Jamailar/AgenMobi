@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import { constants } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -7,6 +7,8 @@ import { homedir, tmpdir } from 'node:os';
 import { z } from 'zod';
 import { device as deviceFields, deviceKey, fault, id, ids, localeSchema, packageName, pixel, publishFields, publishTools, text, tools as mcpTools, workflowTools } from '../shared/contracts.mjs';
 import { connectDevice, listLaunchableApps, pairDevice, runAdb, watchDevices } from './adb.mjs';
+import { createMediaManager, mediaCommands } from './media/manager.mjs';
+import { mediaTools } from './media/tools.mjs';
 import { openStore } from './store.mjs';
 import { createRegistry, runtime } from './registry.mjs';
 import { createIosDevices } from './ios/devices.mjs';
@@ -48,6 +50,7 @@ const testData = process.env.AGENMOBI_USER_DATA;
 if (testData) app.setPath('userData', resolve(testData));
 
 let window;
+let media;
 let adbWatcher;
 let wirelessReconnect;
 let stopRpc;
@@ -98,6 +101,7 @@ const airplayPoint = {
 const kind = z.enum(['pictures', 'install', 'launch', 'screenshot']);
 const jobErrorMessage = error => typeof error === 'string' ? error : error?.message;
 const commands = {
+  ...mediaCommands,
   state: shape({}),
   setLocale: shape({ locale: localeSchema }),
   addAirplay: shape({ name: z.string().trim().min(1).max(40) }),
@@ -456,6 +460,14 @@ async function invoke(name, input) {
   const parsed = commands[name].safeParse(input ?? {});
   if (!parsed.success) throw fault('INVALID_ARGUMENT', '操作参数无效');
   const args = parsed.data;
+  if (Object.hasOwn(mediaCommands, name)) {
+    if (!media) {
+      if (name === 'mediaSnapshot') return { available: false, rows: [] };
+      throw fault('MEDIA_UNAVAILABLE', 'Media tools unavailable');
+    }
+    try { return await media.invoke(name, args); }
+    catch (error) { return { ...media.snapshot(), alert: error.code ?? 'worker' }; }
+  }
   switch (name) {
     case 'state': return state();
     case 'setLocale':
@@ -1211,6 +1223,22 @@ async function boot() {
   const dataDir = app.getPath('userData');
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   store = await openStore(join(dataDir, 'state.json'));
+  media = await createMediaManager({
+    directory: join(dataDir, 'media'),
+    tools: mediaTools(app.isPackaged ? join(process.resourcesPath, '..') : join(root, '.m0/media', process.arch)),
+    async pick(subtitle) {
+      const { filePaths } = await dialog.showOpenDialog(window, {
+        properties: subtitle ? ['openFile'] : ['openFile', 'multiSelections'],
+        filters: subtitle ? [{ name: 'SRT / JSON', extensions: ['srt', 'json'] }] : [{ name: 'MP4 / MOV', extensions: ['mp4', 'mov', 'm4v'] }],
+      });
+      return filePaths;
+    },
+    replay: path => window.previewFile(path),
+    hold() {
+      const token = powerSaveBlocker.start('prevent-app-suspension');
+      return () => powerSaveBlocker.stop(token);
+    },
+  }).catch(() => undefined);
   adbPath = await executable([adbFromEnv, store.read().adbPath,
     !app.isPackaged && join(root, '.m0/platform-tools/adb'),
     join(homedir(), 'Library/Android/sdk/platform-tools/adb'), '/opt/homebrew/bin/adb', '/usr/local/bin/adb', ...fromPath('adb'),
@@ -1324,6 +1352,7 @@ async function boot() {
 
   ipcMain.handle('agenmobi:invoke', (event, name, args) => {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) throw fault('CONTROL_DENIED', '无效的桌面请求');
+    if (closing && name === 'mediaSnapshot') return { available: false, rows: [] };
     if (closing) throw fault('APP_CLOSING', 'AgenMobi 正在退出');
     return invoke(name, args);
   });
@@ -1363,6 +1392,7 @@ async function boot() {
 async function shutdown() {
   if (closing) return;
   closing = true;
+  await media?.close().catch(() => {});
   clearInterval(orientationTimer);
   clearTimeout(broadcast);
   clipboardSync?.stop();

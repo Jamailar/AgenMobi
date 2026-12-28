@@ -279,6 +279,6 @@ export interface AgenMobiApi {
 
 declare global { interface Window { agenmobi: AgenMobiApi } }
 
-export type Page = 'devices' | 'accounts' | 'ai' | 'settings';
+export type Page = 'devices' | 'media' | 'accounts' | 'ai' | 'settings';
 export type AiTab = 'templates' | 'schedules' | 'activity';
 export type SettingsTab = 'general' | 'model' | 'mcp';
