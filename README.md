@@ -53,13 +53,21 @@ npm start
 - `npm run prepare:assets` downloads and verifies the SHA-256 checksum of official `scrcpy-server v3.3.3` and prepares macOS Android Platform Tools (`adb`).
 - If `adb` is already installed via Android Studio or Homebrew, AgenMobi reuses the local `adb` first at runtime to prevent competing ADB server restarts; you can also override the path anytime in **Settings → General → adb**.
 
+### Rehearse independent streams
+
+Open **Device Wall → Streaming → Add programs**. Choose up to four local MP4 or MOV videos and click **Rehearse all**. Each channel sends its own picture and original audio to a separate receiver on this Mac. Stop one channel or all of them. After a successful rehearsal you can replay the first 12 seconds received or play the full program under **Clips**.
+
+Use **Clips** to append and reorder videos or add UTF-8 subtitles. Rehearsal needs no phone, login or network connection. **Test output** sends the selected content to the RTMP addresses you provide. Only use test receivers you control, without credentials or stream keys.
+
+For development, run `npm run prepare:media` before the first rehearsal. The initial native build uses Xcode command line tools, Meson, Ninja, pkg-config and NASM for Intel. Run `npm run smoke:media` to test four local channels. Packaging automatically prepares the media tools.
+
 ### Package the macOS App
 
 ```sh
 npm run package:mac
 ```
 
-This builds a native `.app` bundle and `.dmg` installer under `releases/` (including `adb` and the macOS native Bluetooth helper `AgenMobiMacMouse.app`). Drag `AgenMobi.app` into **Applications** to use it. Default builds are intended for local execution and testing; public redistribution requires your own Developer ID signing and Apple notarization.
+This builds a native `.app` bundle and `.dmg` installer under `releases/` (including FFmpeg, ffprobe, subtitle libraries, `adb` and the macOS native Bluetooth helper `AgenMobiMacMouse.app`). Drag `AgenMobi.app` into **Applications** to use it. Local builds use an ad hoc signature. Public distribution requires Developer ID signing and Apple notarization. The third-party media components retain their own licenses. See `Contents/Resources/media` in the app bundle for notices, source URLs, checksums and build instructions.
 
 ---
 

@@ -53,13 +53,21 @@ npm start
 - `npm run prepare:assets` 会下载并校验官方 `scrcpy-server v3.3.3` 的 SHA-256，同时准备 macOS 版 Android Platform Tools（`adb`）。
 - 若本机已通过 Android Studio 或 Homebrew 安装了 `adb`，应用在运行时会优先复用本机 `adb`，避免不同版本的 ADB server 互相抢占重启；也可随时在 **设置 → 通用 → adb** 中手动指定。
 
+### 多路推流与本机预演
+
+从 **设备墙 → 推流 → 添加节目** 选择最多四个本地 MP4 或 MOV 文件。点击 **全部预演** 后，每路的画面和原声都会发到本机独立的接收器。可单独停止一路，也可以全部停止。核对通过后，点击 **回看开头** 查看接收端保存的前 12 秒。在 **素材** 里可以播放完整节目。
+
+展开 **素材** 可追加视频、调整顺序、添加 UTF-8 字幕。预演无需手机、账号或外网。**测试推流** 会将内容发往所填的 RTMP 地址。请仅使用自己控制的测试接收器，不要填写凭据或推流密钥。
+
+源码开发时，首次预演前执行 `npm run prepare:media`。编译媒体工具需要 Xcode 命令行工具、Meson、Ninja、pkg-config，Intel 架构另需 NASM。执行 `npm run smoke:media` 可以测试四路本机收发。打包时会自动准备媒体工具。
+
 ### 打包 macOS 应用
 
 ```sh
 npm run package:mac
 ```
 
-构建完成后会在 `releases/` 目录生成本机架构的 `.app` 与 `.dmg` 安装镜像（内置 `adb` 与 Mac 原生蓝牙辅助工具 `AgenMobiMacMouse.app`）。将 `AgenMobi.app` 拖入「应用程序」即可使用；默认构建产物用于本机运行与测试，公开发布需自行进行 Developer ID 签名与 Apple 公证。
+构建完成后会在 `releases/` 目录生成本机架构的 `.app` 与 `.dmg` 安装镜像（内置 FFmpeg、ffprobe、字幕库、`adb` 与 Mac 原生蓝牙辅助工具 `AgenMobiMacMouse.app`）。将 `AgenMobi.app` 拖入「应用程序」即可使用。默认使用本地临时签名。公开发布需自行进行 Developer ID 签名与 Apple 公证。第三方媒体组件各自保留原有许可证。应用包的 `Contents/Resources/media` 包含声明、源码地址、校验值和构建脚本。
 
 ---
 

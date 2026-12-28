@@ -131,6 +131,7 @@ export function DevicesPage() {
         <Button size="sm" variant="ghost" icon="sms" onClick={openSms} title={t('wall.smsInboxTitle')}>
           {t('wall.sms')}{smsCount > 0 && <span className="sms-count">{smsCount}</span>}
         </Button>
+        <ToolButton icon="broadcast" label={t('media.title')} onClick={() => setPage('media')} />
         <ToolButton icon="user" label={t('wall.accounts')} onClick={() => setPage('accounts')} />
         <ToolButton icon="flow" label={t('wall.workflows')} badge={liveWork || undefined} warn={waiting > 0 || !state.agent.ready}
           onClick={() => openAi(waiting > 0 ? 'activity' : 'templates')} />

@@ -1,6 +1,6 @@
 {
   "name": "agenmobi",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "private": true,
   "description": "macOS desktop console and AI workflow runner for Android and iPhone devices",
   "license": "SEE LICENSE IN LICENSE",
@@ -11,10 +11,12 @@
   },
   "scripts": {
     "start": "npm run build && electron .",
+    "prepare:media": "node scripts/prepare-media.mjs",
     "prepare:assets": "node m0/prepare.mjs",
     "build": "mkdir -p dist/renderer && cp src/renderer/index.html dist/renderer/index.html && esbuild src/renderer/index.tsx --bundle --jsx=automatic --format=esm --minify --outdir=dist/renderer --entry-names=index",
     "typecheck": "tsc -p tsconfig.json",
     "package:mac": "npm run build && npm run prepare:assets && node scripts/package-mac.mjs",
+    "smoke:media": "node scripts/media-smoke.mjs",
     "smoke:group": "node scripts/group-smoke.mjs",
     "m0:prepare": "node m0/prepare.mjs",
     "m0:build": "esbuild m0/renderer.mjs --bundle --format=esm --outfile=.m0/renderer.js",
