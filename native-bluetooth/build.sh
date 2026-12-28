@@ -18,7 +18,7 @@ cat > "$app_dir/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 cp native-bluetooth/third_party/LICENSE "$app_dir/Contents/Resources/HID-MIT-LICENSE.txt"
-swiftc -O -framework AppKit -framework CoreBluetooth native-bluetooth/Sources/*.swift -o "$app_dir/Contents/MacOS/AgenMobiMacMouse"
+swiftc -target "${1:-$(uname -m)}-apple-macos13.0" -O -framework AppKit -framework CoreBluetooth native-bluetooth/Sources/*.swift -o "$app_dir/Contents/MacOS/AgenMobiMacMouse"
 codesign --force --sign - "$app_dir"
 codesign --verify --deep --strict "$app_dir"
 printf '%s\n' "$app_dir"
