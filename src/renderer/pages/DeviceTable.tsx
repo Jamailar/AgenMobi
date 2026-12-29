@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import { translatePlatformName, useLocale } from '../i18n';
 import { Icon } from '../icons';
 import { PlatformIcon } from '../platform-icons';
 import { canRemove, deviceSubtitle, statusLabel } from '../text';
-import { Button, Menu } from '../ui';
+import { Button, Menu, useToast } from '../ui';
 import { useScanDevice } from '../use-scan-device';
 import { AccountPlatformSheet } from '../sheets/AccountPlatform';
 import { platformOf, platforms } from '../../shared/platforms.mjs';
@@ -34,7 +34,7 @@ export function DeviceTable({ devices, onToggle }: { devices: Device[]; onToggle
 
   return <>
     <div className="device-table-tools">
-      <Button size="sm" variant="ghost" icon="search" onClick={openBalanceQuery}>{t('table.queryBalance')}</Button>
+      {!window.agenmobi.web && <Button size="sm" variant="ghost" icon="search" onClick={openBalanceQuery}>{t('table.queryBalance')}</Button>}
       <Button size="sm" variant="ghost" icon="table" aria-pressed={showAll} onClick={() => setShowAll(current => !current)}>
         {showAll ? t('table.collapseEmpty') : t('table.showAllPlatforms')}
       </Button>
@@ -137,7 +137,8 @@ function BalanceValue({ value }: { value?: SimBalance }) {
     failed: t('table.balanceFailed'),
   } as const;
   const status = value?.status && statusMap[value.status];
-  const label = [checkedAt ? t('table.balanceLabel', { amount, time: checkedAt }) : t('table.balanceUnknownLabel'),
+  const amountLabel = value?.balanceType === 'account' ? 'table.balanceAccountLabel' : 'table.balanceLabel';
+  const label = [checkedAt ? t(amountLabel, { amount, time: checkedAt }) : t('table.balanceUnknownLabel'),
     value?.error ?? status].filter(Boolean).join(' · ');
   const balanceTime = new Intl.DateTimeFormat(locale, {
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
@@ -151,21 +152,47 @@ function BalanceValue({ value }: { value?: SimBalance }) {
 
 function AccountCell({ device, accounts, platform }: { device: Device; accounts: Account[]; platform: PlatformId }) {
   const { t } = useLocale();
-  const { state, openAccount } = useApp();
-  const rawName = platformOf(platform, state.customPlatforms).name;
-  const name = translatePlatformName(platform, rawName);
+  const { state, openAccount, openLaunch, run } = useApp();
+  const toast = useToast();
+  const launching = useRef(false);
+  const pf = platformOf(platform, state.customPlatforms);
+  const name = translatePlatformName(platform, pf.name);
+  const online = device.status === 'online';
+  const open = async (account: Account) => {
+    if (!online || launching.current) return;
+    launching.current = true;
+    try {
+      const result = await run<{ chooseApp?: boolean; multiple?: boolean }>('launchAccount',
+        { deviceId: device.id, platform, accountId: account.id });
+      if (!result) return;
+      await window.agenmobi.invoke('focus', { deviceId: device.id });
+      if (result.chooseApp) openLaunch([device.id]);
+      if (result.multiple) toast.push({ tone: 'warn', title: t('table.checkLogin', { name, account: account.handle }) });
+    } catch (error) { toast.error(error); }
+    finally { launching.current = false; }
+  };
   return <div className={accounts.length ? 'device-table-accounts' : undefined}>
-    {accounts.map(account => <button type="button" className="device-table-value device-table-account" key={account.id}
-      title={[name, account.handle, account.name, account.note, account.context?.trim() ? account.context.trim().split(/\r?\n/)[0] : ''].filter(Boolean).join(' · ')}
-      onClick={() => openAccount(account.id)}>
-      <span className="acct-title-line">
-        <span className="ellipsis">{account.handle}</span>
-        {account.context?.trim() && <span className="acct-doc-flag"><Icon name="file" size={11} /></span>}
-      </span>
-      {(account.name && account.name !== account.handle) || account.note
-        ? <span className="device-table-nickname ellipsis">{[account.name !== account.handle ? account.name : '', account.note].filter(Boolean).join(' · ')}</span>
-        : null}
-    </button>)}
+    {accounts.map(account => {
+      const action = online ? t('table.openLinkedApp', { device: device.name, name }) : statusLabel(device.status);
+      return <div key={account.id} className="device-table-entry">
+        <button type="button" className="device-table-value device-table-account" disabled={!online}
+          aria-label={[action, account.handle, account.name].filter(Boolean).join(' · ')}
+          title={[action, account.handle, account.name, account.note, account.context?.trim().split(/\r?\n/)[0]].filter(Boolean).join(' · ')}
+          onClick={() => void open(account)}>
+          <span className="acct-title-line">
+            <span className="ellipsis">{account.handle}</span>
+            {account.context?.trim() && <span className="acct-doc-flag"><Icon name="file" size={11} /></span>}
+          </span>
+          {(account.name && account.name !== account.handle) || account.note
+            ? <span className="device-table-nickname ellipsis">{[account.name !== account.handle ? account.name : '', account.note].filter(Boolean).join(' · ')}</span>
+            : null}
+        </button>
+        <button type="button" className="device-table-edit" title={t('common.edit')}
+          aria-label={t('detail.editAccountAria', { handle: account.handle })} onClick={() => openAccount(account.id)}>
+          <Icon name="edit" size={13} />
+        </button>
+      </div>;
+    })}
     <AddEntry empty={!accounts.length} label={t('table.addPlatformAccount', { device: device.name, name })}
       onClick={() => openAccount(undefined, { platform, deviceId: device.id })} />
   </div>;

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useApp } from '../app-context';
 import { useLocale } from '../i18n';
-import { Icon, type IconName } from '../icons';
+import { BrandMark, Icon, type IconName } from '../icons';
 import { Button, Empty, Menu, Modal, useTabIndicator, useToast } from '../ui';
 import { VideoCanvas } from '../VideoCanvas';
 import { AirplayCard } from '../AirplayCard';
@@ -9,14 +9,24 @@ import { canRemove, connectionText, deviceSubtitle, statusLabel } from '../text'
 import type { Device } from '../types';
 import { PlatformStrip } from '../platform-icons';
 import { DeviceTable } from './DeviceTable';
+import { WebLatency } from '../web/Latency';
 
 const ALL = '';
 
-export function DevicesPage() {
+export function DevicesPage({ scroll }: { scroll: { left: number; top: number } }) {
   const { t } = useLocale();
   const { state, selected, setSelected, run, openConnect, editGroup, startSync, setPage, openAi, openSettings, openSms } = useApp();
+  const web = window.agenmobi.web;
+  const androidOnly = Boolean(web) || state.platform === 'win32';
   const [tab, setTab] = useState(ALL);
   const [tableView, setTableView] = useState(() => localStorage.getItem('agenmobi:device-view') === 'table');
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = body.current;
+    if (!tableView || !node) return;
+    node.scrollTo(scroll.left, scroll.top);
+    return () => { scroll.left = node.scrollLeft; scroll.top = node.scrollTop; };
+  }, [tableView, scroll]);
   const setView = (table: boolean) => {
     setTableView(table);
     localStorage.setItem('agenmobi:device-view', table ? 'table' : 'wall');
@@ -96,12 +106,16 @@ export function DevicesPage() {
 
   const toggle = (id: string) => setSelected(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
 
+  const card = (device: Device, index: number) => <DeviceCard key={device.id} order={index + (group ? 0 : airplayDevices.length)} device={device} streaming={visibleIds.includes(device.id)}
+          selected={selected.includes(device.id)} selecting={selected.length > 0} onToggle={() => toggle(device.id)} />;
+
   return <section className="page">
     <header className="page-head wall-bar drag">
+      {web && <div className="web-brand"><BrandMark size={28} /><strong>AgenMobi</strong><span>{state.host}</span></div>}
       <div className="tabs tabs-pill" role="tablist" aria-label={t('wall.groupsAria')} ref={tabsRef}>
         <button type="button" role="tab" aria-selected={!group} className={!group ? 'active' : ''} onClick={() => setTab(ALL)}
           title={state.devices.length || airplayDevices.length ? t('wall.onlineCountTitle', { count: online }) : undefined}>
-          {t('common.all')}{(state.devices.length > 0 || airplayDevices.length > 0) && <span className="tab-count">{online}</span>}
+          {t('common.all')}{(state.devices.length > 0 || airplayDevices.length > 0) && <span className="tab-count">{online}{web && " / " + state.devices.length}</span>}
         </button>
         {state.groups.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id}
           className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}>
@@ -119,6 +133,7 @@ export function DevicesPage() {
             onClick={() => startSync(group.id)}>{t('wall.sync')}</Button>}
       </div>}
       <span className="grow" />
+      {web && <WebLatency />}
       <div className="device-view" role="group" aria-label={t('wall.viewAria')}>
         <button type="button" className="tool-btn" aria-pressed={!tableView} title={t('wall.viewWall')} aria-label={t('wall.viewWall')} onClick={() => setView(false)}>
           <Icon name="wall" size={16} />
@@ -128,15 +143,17 @@ export function DevicesPage() {
         </button>
       </div>
       <nav className="wall-tools" aria-label={t('wall.toolsAria')}>
-        <Button size="sm" variant="ghost" icon="sms" onClick={openSms} title={t('wall.smsInboxTitle')}>
+        {!web && <><Button size="sm" variant="ghost" icon="sms" onClick={openSms} title={t('wall.smsInboxTitle')}>
           {t('wall.sms')}{smsCount > 0 && <span className="sms-count">{smsCount}</span>}
         </Button>
-        <ToolButton icon="broadcast" label={t('media.title')} onClick={() => setPage('media')} />
+        {state.platform !== 'win32' && <ToolButton icon="broadcast" label={t('media.title')} onClick={() => setPage('media')} />}</>}
         <ToolButton icon="user" label={t('wall.accounts')} onClick={() => setPage('accounts')} />
-        <ToolButton icon="flow" label={t('wall.workflows')} badge={liveWork || undefined} warn={waiting > 0 || !state.agent.ready}
-          onClick={() => openAi(waiting > 0 ? 'activity' : 'templates')} />
+        {web ? <ToolButton icon="settings" label={t('web.console')} badge={liveWork || undefined} onClick={() => openSettings()} />
+          : <ToolButton icon="flow" label={t('wall.workflows')} badge={liveWork || undefined} warn={waiting > 0 || !state.agent.ready}
+          onClick={() => openAi(waiting > 0 ? 'activity' : 'templates')} />}
       </nav>
-      <div className="menu" ref={connectMenu}>
+      {androidOnly ? <Button size="sm" variant="primary" icon="plus" onClick={openConnect}>{t('wall.connect')}</Button>
+        : <div className="menu" ref={connectMenu}>
         <Button size="sm" variant="primary" icon="plus" aria-expanded={connectMenuOpen}
           aria-haspopup="menu" onClick={() => setConnectMenuOpen(current => !current)}>{t('wall.connect')}</Button>
         {connectMenuOpen && <div className="menu-pop" role="menu">
@@ -149,10 +166,10 @@ export function DevicesPage() {
             setAddIphoneOpen(true);
           }}><Icon name="wifi" size={15} />{t('wall.connectIphoneAirplay')}</button>
         </div>}
-      </div>
+      </div>}
     </header>
 
-    <div className="page-body">
+    <div className="page-body" ref={body}>
       {state.devices.length > 0 && !state.adbPath ? <div className="notice notice-danger">
         <span>{t('wall.adbMissing')}</span>
         <span className="row">
@@ -165,20 +182,22 @@ export function DevicesPage() {
         ? <DeviceTable devices={registered} onToggle={toggle} />
         : <Empty icon="table" title={t('wall.noRegisteredDevices')}
           action={<Button onClick={() => setView(false)}>{t('wall.showDeviceWall')}</Button>} />
-      : (devices.length > 0 || (!group && airplayDevices.length > 0)) ? <div className="grid">
+      : (devices.length > 0 || (!group && airplayDevices.length > 0)) ? <div className={web ? "web-wall" : "grid"}>
         {!group && airplayDevices.map((device, index) => <AirplayCard key={device.id} device={device} order={index} />)}
-        {devices.map((device, index) => <DeviceCard key={device.id} order={index + (group ? 0 : airplayDevices.length)} device={device} streaming={visibleIds.includes(device.id)}
-          selected={selected.includes(device.id)} selecting={selected.length > 0} onToggle={() => toggle(device.id)} />)}
+        {web ? <>
+          {selectable.length > 0 && <div className="web-online grid">{devices.filter(device => device.status === 'online').map(card)}</div>}
+          {devices.some(device => device.status !== 'online') && <div className="web-inactive">{devices.filter(device => device.status !== 'online').map(card)}</div>}
+        </> : devices.map(card)}
       </div> : state.devices.length ? <Empty icon="groups" title={t('wall.emptyGroupTitle')}
         action={<Button onClick={() => group && editGroup(group.id)}>{t('wall.addDevices')}</Button>} />
         : <Empty icon="phone" title={t('wall.emptyTitle')}
-          action={<Button variant="primary" icon="plus" onClick={() => setConnectMenuOpen(true)}>{t('wall.connectDevice')}</Button>} />}
+          action={<Button variant="primary" icon="plus" onClick={() => androidOnly ? openConnect() : setConnectMenuOpen(true)}>{t('wall.connectDevice')}</Button>} />}
     </div>
 
-    <button type="button" className="fab-settings" onClick={() => openSettings()} title={t('wall.settings')} aria-label={t('wall.settings')}>
+    {!web && <button type="button" className="fab-settings" onClick={() => openSettings()} title={t('wall.settings')} aria-label={t('wall.settings')}>
       <Icon name="settings" size={18} />
       {state.adbError && <span className="dot dot-danger" />}
-    </button>
+    </button>}
     {selected.length > 0 && <SelectionBar />}
     {addIphoneOpen && <Modal title={t('wall.addIphoneTitle')} width={420} onClose={() => setAddIphoneOpen(false)}>
       <form className="form" onSubmit={async event => {
@@ -244,13 +263,14 @@ function DeviceCard({ device, streaming, selected, selecting, onToggle, order }:
   return <article className={`card${selected ? ' selected' : ''}${online ? '' : ' dim'}${line.tone === 'ai' ? ' ai' : ''}`} data-device-id={device.id}
     style={{ '--i': Math.min(order, 16) } as CSSProperties}>
     <div className="card-screen">
+      {!online && window.agenmobi.web ? <Icon name={device.status === 'unauthorized' ? 'usb' : 'phone'} size={21} /> :
       <button type="button" className="card-open" disabled={!online || !registered}
         onClick={event => (selecting || event.metaKey || event.shiftKey) && registered ? onToggle() : open()}
         title={online && registered ? (selecting ? t('wall.clickToSelect') : t('wall.clickToControl', { mod })) : undefined}
         aria-label={selecting ? t('wall.selectDeviceAria', { name: device.name }) : t('wall.controlDeviceAria', { name: device.name })}>
         <VideoCanvas key={`${device.id}:${ports[device.id]?.generation ?? 0}`} port={streaming ? ports[device.id]?.port : undefined}
           label={t('wall.screenAria', { name: device.name })} placeholder={online ? '' : statusLabel(device.status)} />
-      </button>
+      </button>}
       {registered && online && <label className={`check${selected ? ' on' : ''}`}>
         <input type="checkbox" checked={selected} onChange={onToggle} aria-label={t('wall.selectDeviceAria', { name: device.name })} />
         <Icon name="check" size={12} strokeWidth={2.4} />
@@ -303,6 +323,7 @@ function SelectionBar() {
     <span className="sep" />
     <Button size="sm" variant="ghost" icon="launch" onClick={() => openLaunch(selected)}>{t('wall.openApp')}</Button>
     <Button size="sm" variant="ghost" icon="image" onClick={() => void startJob('pictures', selected)}>{t('wall.sendPictures')}</Button>
+    {window.agenmobi.web && <Button size="sm" variant="ghost" icon="file" onClick={() => void startJob('videos', selected)}>{t('job.kind.videos')}</Button>}
     <Button size="sm" variant="ghost" icon="apk" onClick={() => void startJob('install', selected)}>{t('wall.installApk')}</Button>
     <Button size="sm" variant="ghost" icon="camera" onClick={() => void startJob('screenshot', selected)}>{t('wall.screenshot')}</Button>
     <span className="sep" />

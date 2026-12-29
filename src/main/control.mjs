@@ -163,7 +163,8 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     device.tail = device.tail.then(cancel).catch(() => {});
   }
 
-  function stopGroup() {
+  function stopGroup(owner) {
+    if (owner && group?.owner !== owner) return;
     const previous = group;
     group = null;
     if (!previous) return;
@@ -255,7 +256,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     return 'human';
   }
 
-  async function startGroup({ groupId, leaderId, memberIds }) {
+  async function startGroup({ groupId, leaderId, memberIds }, owner) {
     if (group) throw fault('DEVICE_BUSY', '请先停止当前群控');
     if (memberIds.length < 2 || !memberIds.includes(leaderId)) throw fault('INVALID_ARGUMENT', '请选择包含主控的至少两台设备');
     const members = new Map(await Promise.all(memberIds.map(async id => {
@@ -272,7 +273,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
       if (device.queued || device.gesture || device.cast !== member.cast || device.geometryRevision !== member.geometryRevision ||
           device.epoch !== member.epoch) throw fault('DEVICE_BUSY', device.record.name + ' 的画面或占用发生变化');
     }
-    group = { groupId, leaderId, members, excluded: {}, tail: Promise.resolve(), pending: 0 };
+    group = { owner, groupId, leaderId, members, excluded: {}, tail: Promise.resolve(), pending: 0 };
     changed();
   }
 
@@ -479,8 +480,8 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     }
   }
 
-  async function readScreen(device, check) {
-    await prepareScreen(device, check);
+  async function readScreen(device, check, allowWake) {
+    await prepareScreen(device, check, allowWake);
     const cast = await sessions.waitForCast(device, check);
     const before = await sessions.refreshGeometry(device);
     const shot = device.platform === 'ios' ? await device.row.ios.screenshot() : await capture({ ...device.row, adbPath });
@@ -535,7 +536,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     };
   }
 
-  async function mcp(client, name, input, jobs, { internal = false } = {}) {
+  async function mcp(client, name, input, jobs, { internal = false, allowWake = true } = {}) {
     const contract = Object.hasOwn(tools, name) ? tools[name]
       : internal && Object.hasOwn(internalPhoneTools, name) ? internalPhoneTools[name] : undefined;
     if (!contract) throw fault('INVALID_ARGUMENT', '未知 MCP 工具：' + name);
@@ -639,7 +640,7 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
           return { deviceId: device.id, ...result };
         }
         device.snapshot = null;
-        const { cast, capture: shot, geometry } = await readScreen(device, check);
+        const { cast, capture: shot, geometry } = await readScreen(device, check, allowWake);
         let png = shot.png;
         let size = { width: shot.width, height: shot.height };
         const target = screenshotSize(shot.width, shot.height, args.maxSize);

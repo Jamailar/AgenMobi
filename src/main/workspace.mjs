@@ -31,12 +31,13 @@ export function fileKind(name) {
   return 'other';
 }
 
-/** A filename that is safe on the Mac and accepted by the phone transfer job. */
+/** A filename that is safe on the host and accepted by the phone transfer job. */
 export function safeFileName(name, fallback = 'file') {
   const ext = extname(String(name)).toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 10).replace(/^\.$/, '');
   let stem = basename(String(name), extname(String(name))).normalize('NFC')
     .replace(/[^\p{L}\p{N}_ ().\[\]-]+/gu, '_').replace(/^[.\s_]+|[.\s]+$/g, '').slice(0, 80);
   if (!stem) stem = fallback;
+  if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = '_' + stem;
   return stem + ext;
 }
 
@@ -85,7 +86,7 @@ export async function assertPublicUrl(value, lookup = dnsLookup) {
   return url;
 }
 
-/** A Mac path given as an absolute path, `~/...` or a file:// URL; undefined for workspace-relative paths. */
+/** A host path given as an absolute path, `~/...` or a file:// URL; undefined for workspace-relative paths. */
 export function hostPath(value) {
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
@@ -93,6 +94,11 @@ export function hostPath(value) {
     try { return resolve(fileURLToPath(text)); } catch { throw fault('INVALID_ARGUMENT', `无效的本机文件地址：${text}`); }
   }
   if (text === '~' || text.startsWith('~/')) return resolve(join(homedir(), text.slice(1)));
+  if (process.platform === 'win32') {
+    if (/^[a-z]:[\\/]/i.test(text)) return resolve(text);
+    if (text.startsWith('~\\')) return resolve(homedir(), text.slice(2));
+    return undefined;
+  }
   if (text.startsWith('/')) return resolve(text);
   return undefined;
 }
@@ -103,13 +109,13 @@ function documentText(full, run = execFile) {
   const ext = extname(full).toLowerCase();
   const [command, args] = ext === '.pdf' ? ['pdftotext', ['-layout', '-enc', 'UTF-8', full, '-']]
     : ['textutil', ['-convert', 'txt', '-stdout', full]];
-  return new Promise((done, fail) => run(command, args, { timeout: DOCUMENT_TEXT_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
+  return new Promise((done, fail) => run(command, args, { windowsHide: true, timeout: DOCUMENT_TEXT_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
     (error, stdout) => error ? fail(error) : done(stdout)));
 }
 
 /**
  * Files for one run: `inputs/` holds copies of what the person attached, `work/` holds what the AI makes.
- * The AI addresses workspace files by these relative paths. Mac paths (absolute, `~/` or file://) are first
+ * The AI addresses workspace files by these relative paths. Host paths (absolute, `~/` or file://) are first
  * copied into `inputs/`, so the AI can read any local file the operator points it at.
  */
 export function createWorkspace({ root, image, fetcher = fetch, lookup = dnsLookup, allowPrivateNetwork = true, extractText = documentText }) {
@@ -173,7 +179,7 @@ export function createWorkspace({ root, image, fetcher = fetch, lookup = dnsLook
 
   function rel(path) { return relative(root, path).split(sep).join('/'); }
 
-  /** Accepts a workspace path or a Mac path; a Mac file is copied into inputs/ once and its workspace path returned. */
+  /** Accepts a workspace path or a host path; a local file is copied into inputs/ once and its workspace path returned. */
   async function localize(value) {
     const source = hostPath(value);
     if (!source) return value;
@@ -301,7 +307,7 @@ export function createWorkspace({ root, image, fetcher = fetch, lookup = dnsLook
     return { path: rel(target), size: data.length, kind: fileKind(target) };
   }
 
-  /** Downloads an http(s) URL (LAN included unless disabled), or copies a Mac file (absolute path, `~/` or file://) into work/. */
+  /** Downloads an http(s) URL (LAN included unless disabled), or copies a local file (absolute path, `~/` or file://) into work/. */
   async function download(value, name) {
     const source = hostPath(value);
     if (!source) { try { new URL(value); } catch { throw fault('INVALID_URL', '链接格式无效'); } }

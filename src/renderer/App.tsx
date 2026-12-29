@@ -46,9 +46,10 @@ function Shell() {
   const [state, setState] = useState<AppState>();
   const [loadError, setLoadError] = useState('');
   const [ports, setPorts] = useState<Record<string, VideoEvent>>({});
+  const tableScroll = useRef({ left: 0, top: 0 });
   const [page, setPage] = useState<Page>('devices');
   const [aiTab, setAiTab] = useState<AiTab>('templates');
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(window.agenmobi.web ? 'remote' : 'general');
   const [selected, setSelected] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
@@ -113,8 +114,17 @@ function Shell() {
     }
   }, [toast]);
 
-  const startJob = useCallback(async (kind: Exclude<JobKind, 'launch' | 'videos'>, deviceIds: string[]) => {
+  const startJob = useCallback(async (kind: Exclude<JobKind, 'launch'>, deviceIds: string[]) => {
     if (!deviceIds.length) return;
+    if (window.agenmobi.web) {
+      try {
+        if (await window.agenmobi.web.transfer(kind, deviceIds)) {
+          toast.push({ tone: 'info', title: t(kind === 'screenshot' ? 'web.download' : 'web.uploaded') });
+        }
+      } catch (error) { toast.error(error); }
+      return;
+    }
+    if (kind === 'videos') return;
     const choice = await run<{ selectionId: string; labels: string[] } | null>(kind === 'screenshot' ? 'chooseDirectory' : 'chooseFiles',
       kind === 'screenshot' ? undefined : { kind });
     if (!choice) return;
@@ -175,7 +185,7 @@ function Shell() {
           {leader && state.focusedId !== leader.id && <Button size="sm" variant="ghost" onClick={() => void run('focus', { deviceId: leader.id })}>{t('app.openLeader')}</Button>}
           <Button size="sm" variant="secondary" onClick={() => void run('stopGroup', undefined, t('app.syncStopped'))}>{t('common.stop')}</Button>
         </div>}
-        {focus ? <DetailPage key={focus.id} device={focus} /> : airplayFocus ? <AirplayDetail key={airplayFocus.id} device={airplayFocus} /> : page === 'devices' ? <DevicesPage /> : page === 'accounts' ? <AccountsPage />
+        {focus ? <DetailPage key={focus.id} device={focus} /> : airplayFocus ? <AirplayDetail key={airplayFocus.id} device={airplayFocus} /> : page === 'devices' ? <DevicesPage scroll={tableScroll.current} /> : page === 'accounts' ? <AccountsPage />
           : page === 'media' ? <MediaPage /> : page === 'ai' ? <AiPage /> : <SettingsPage />}
       </div>
     </div>

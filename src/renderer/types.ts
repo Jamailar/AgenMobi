@@ -39,7 +39,8 @@ export interface Device {
   /** Platforms whose Android app is installed, from the last 「从手机读取」. */
   installedPlatforms?: PlatformId[];
   scannedAt?: string | null;
-  sms?: { connected: boolean; count: number; latestId: string | null } | null;
+  sms?: { connected: boolean; receiveSms?: boolean; sendSms?: boolean; keyRejected?: boolean;
+    count: number; latestId: string | null } | null;
   simBalances?: Record<number, SimBalance>;
 }
 
@@ -55,6 +56,7 @@ export interface SmsMessage {
 export interface SimBalance {
   amountFen?: number;
   receivedAt?: number;
+  balanceType?: 'remaining' | 'account';
   status?: 'sending' | 'waiting' | 'no_reply' | 'failed';
   error?: string;
   destination?: string;
@@ -82,7 +84,7 @@ export interface Group { id: string; name: string; deviceIds: string[] }
 
 export interface JobItem { label: string; status: JobStatus; error?: string }
 export interface JobTarget { deviceId: string; status: JobStatus; error?: string; items?: JobItem[] }
-export interface Job { id: string; kind: JobKind; createdAt: string; retryable: boolean; targets: JobTarget[] }
+export interface Job { id: string; kind: JobKind; packageName?: string; createdAt: string; retryable: boolean; targets: JobTarget[] }
 
 export type PublishTaskStatus = 'running' | 'published' | 'blocked' | 'unknown' | 'cancelled' | 'failed';
 export interface PublishTask {
@@ -230,6 +232,12 @@ export interface AirplayController {
 }
 
 export interface AppState {
+  host?: string;
+  urls?: string[];
+  fingerprint?: string;
+  webEnabled?: boolean;
+  webUnavailable?: boolean;
+  platform?: string;
   devices: Device[];
   airplayDevices: AirplayDevice[];
   airplayControllers: AirplayController[];
@@ -273,6 +281,13 @@ export interface VideoEvent { deviceId: string; generation: number; port: Messag
 export interface LaunchableApp { packageName: string; name?: string; userApp: boolean; devices: number }
 
 export interface AgenMobiApi {
+  web?: {
+    ping(): Promise<void>;
+    transfer(kind: Exclude<JobKind, 'launch'>, ids: string[]): Promise<boolean>;
+    logout(): Promise<void>;
+    issueCode(): Promise<string>;
+    download(id: string, name: string): Promise<void>;
+  };
   invoke<T = unknown>(name: string, payload?: unknown): Promise<T>;
   onState(fn: (state: AppState) => void): () => void;
 }
@@ -281,4 +296,4 @@ declare global { interface Window { agenmobi: AgenMobiApi } }
 
 export type Page = 'devices' | 'media' | 'accounts' | 'ai' | 'settings';
 export type AiTab = 'templates' | 'schedules' | 'activity';
-export type SettingsTab = 'general' | 'model' | 'mcp';
+export type SettingsTab = 'general' | 'remote' | 'mcp' | 'model' | 'history';

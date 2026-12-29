@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../app-context';
 import { translatePlatformName, useLocale } from '../i18n';
 import { BackHome } from './BackHome';
+import { WebLatency } from '../web/Latency';
 import { Icon } from '../icons';
 import { Button, Empty, Menu, useTabIndicator } from '../ui';
 import { PlatformIcon } from '../platform-icons';
@@ -69,6 +70,7 @@ export function AccountsPage() {
         <h1>{t('accounts.title')}</h1>
         <span className="muted">{state.accounts.length ? t('accounts.count', { count: state.accounts.length }) : ''}</span>
       </div>
+      {window.agenmobi.web && <WebLatency />}
       {state.accounts.length > 0 && <Button size="sm" variant="primary" icon="plus" onClick={() => openAccount(undefined, tab ? { platform: tab } : undefined)}>{t('accounts.add')}</Button>}
     </header>
 

@@ -315,19 +315,16 @@ export function Mcp() {
     .catch(error => toast.error(error, t('common.copyFailed')));
   return <>
     <section className="block">
-      <div className="row between"><h2>{t('mcp.a2aTitle')}</h2><Button size="sm" variant="secondary" icon="copy" onClick={() => void navigator.clipboard.writeText(agentCardUrl)
-        .then(() => toast.success(t('mcp.copiedAgentCardToast')))
-        .catch(error => toast.error(error, t('common.copyFailed')))}>{t('mcp.copyAgentCard')}</Button></div>
-      <p className="hint">{t('mcp.a2aDescPrefix')}<span className="mono">xhs_prepare_video</span>{t('mcp.a2aDescSuffix')}</p>
-      <pre className="code">{agentCardUrl}</pre>
-      <p className="hint">{t('mcp.a2aMcpPrefix')}<span className="mono">agenmobi://agent-card</span>{t('mcp.a2aMcpSuffix')}</p>
+      <div className="row between">
+        <h2>{t('access.localMcp')}</h2>
+        <Button size="sm" variant="primary" icon="copy" onClick={() => void copy()}>{t('mcp.copyConfig')}</Button>
+      </div>
+      <p className="hint">{t('access.localHint')}</p>
+      <details className="access-disclosure">
+        <summary>{t('access.showConfig')}</summary>
+        <pre className="code">{config}</pre>
+      </details>
     </section>
-    <section className="block">
-      <div className="row between"><h2>{t('mcp.configTitle')}</h2><Button size="sm" variant="secondary" icon="copy" onClick={() => void copy()}>{t('mcp.copyConfig')}</Button></div>
-      <p className="hint">{t('mcp.configDesc')}</p>
-      <pre className="code">{config}</pre>
-    </section>
-    <WorkflowApiSection />
     <section className="block">
       <h2>{t('mcp.phoneStatusTitle')}</h2>
       {devices.length ? <ul className="list">{devices.map(device => {
@@ -341,9 +338,23 @@ export function Mcp() {
       })}</ul> : <p className="muted">{t('mcp.noDevices')}</p>}
     </section>
     <section className="block">
-      <h2>{t('mcp.toolsTitle')}</h2>
+      <details className="access-disclosure"><summary>{t('mcp.toolsTitle')}</summary>
       <dl className="tools">{toolEntries.map(([name, key]) => <div key={name}><dt className="mono">{name}</dt><dd>{t(key)}</dd></div>)}</dl>
       <p className="hint">{t('mcp.toolsFootnote')}</p>
+      </details>
+    </section>
+    <section className="block">
+      <details className="access-disclosure"><summary>{t('access.integrations')}</summary>
+    <section className="block">
+      <div className="row between"><h2>{t('mcp.a2aTitle')}</h2><Button size="sm" variant="secondary" icon="copy" onClick={() => void navigator.clipboard.writeText(agentCardUrl)
+        .then(() => toast.success(t('mcp.copiedAgentCardToast')))
+        .catch(error => toast.error(error, t('common.copyFailed')))}>{t('mcp.copyAgentCard')}</Button></div>
+      <p className="hint">{t('mcp.a2aDescPrefix')}<span className="mono">xhs_prepare_video</span>{t('mcp.a2aDescSuffix')}</p>
+      <pre className="code">{agentCardUrl}</pre>
+      <p className="hint">{t('mcp.a2aMcpPrefix')}<span className="mono">agenmobi://agent-card</span>{t('mcp.a2aMcpSuffix')}</p>
+    </section>
+        <WorkflowApiSection />
+      </details>
     </section>
   </>;
 }

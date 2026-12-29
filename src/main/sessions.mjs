@@ -1,4 +1,3 @@
-import { MessageChannelMain } from 'electron';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fault } from '../shared/contracts.mjs';
 import { readGeometry } from './adb.mjs';
@@ -6,7 +5,10 @@ import { startMirror } from './mirror.mjs';
 
 const maxConcurrentStarts = 3;
 
-export function createSessions({ devices, adbPath, serverPath, desiredProfile, wantsVideo, sendVideo, changed, onGeometryChanged, onClipboard, onSessionReady }) {
+export function createSessions({ createChannel, devices, adbPath, serverPath, desiredProfile, wantsVideo, sendVideo, extraOutputs = [], changed, onGeometryChanged, onClipboard, onSessionReady }) {
+  // The desktop and Web viewer share one encoder per phone. Each decoder
+  // owns its own MessagePort, readiness handshake and bounded in-flight packet.
+  const outputs = [{ createChannel, wantsVideo, sendVideo }, ...extraOutputs];
   let stopped = false;
   let nextGeneration = 0;
   let starting = 0;
@@ -42,55 +44,52 @@ export function createSessions({ devices, adbPath, serverPath, desiredProfile, w
     return promise;
   }
 
-  function dropPort(cast) {
-    const subscription = cast.subscription;
-    if (!subscription) return;
-    cast.subscription = null;
-    subscription.release?.();
-    subscription.port.close();
+  function dropPort(cast, output) {
+    const sub = cast.subscriptions.get(output);
+    if (!sub) return;
+    cast.subscriptions.delete(output);
+    sub.release?.();
+    sub.port.close();
   }
 
   function syncPort(device, cast) {
-    if (!wantsVideo(device)) {
-      dropPort(cast);
-      return;
-    }
-    if (cast.subscription) return;
-    const { port1, port2 } = new MessageChannelMain();
-    const sub = { port: port1, ready: false, pending: 0, release: null };
-    cast.subscription = sub;
-    port1.on('message', ({ data }) => {
-      if (cast.subscription !== sub) return;
-      if (data?.ready && !sub.ready) {
-        sub.ready = true;
-        if (cast.consumed) {
-          cast.skipUntilConfig = true;
-          void cast.session.resetVideo().catch(() => {});
-        }
-      } else if (data?.ack === sub.pending) sub.release?.();
-    });
-    port1.on('close', () => {
-      sub.release?.();
-      if (cast.subscription === sub) cast.subscription = null;
-    });
-    port1.start();
-    if (!sendVideo(device.id, cast.generation, port2)) {
-      dropPort(cast);
-      port2.close();
+    for (const output of outputs) {
+      if (!output.wantsVideo(device)) { dropPort(cast, output); continue; }
+      if (cast.subscriptions.has(output)) continue;
+      const { port1, port2 } = output.createChannel();
+      const sub = { port: port1, ready: false, pending: 0, release: null };
+      cast.subscriptions.set(output, sub);
+      port1.on('message', message => {
+        const data = message.data ?? message;
+        if (cast.subscriptions.get(output) !== sub) return;
+        if (data?.ready) {
+          sub.ready = true;
+          if (cast.consumed) {
+            sub.skipUntilConfig = true;
+            void cast.session.resetVideo().catch(() => {});
+          }
+        } else if (data?.ack === sub.pending) sub.release?.();
+      });
+      port1.on('close', () => {
+        sub.release?.();
+        if (cast.subscriptions.get(output) === sub) cast.subscriptions.delete(output);
+      });
+      port1.start();
+      if (!output.sendVideo(device.id, cast.generation, port2)) {
+        dropPort(cast, output);
+        port2.close();
+      }
     }
   }
 
-  function sendPacket(device, cast, packet) {
-    const sub = cast.subscription;
-    if (!sub?.ready) return;
-    if (cast.skipUntilConfig) {
-      if (packet.type !== 'configuration') return;
-      cast.skipUntilConfig = false;
-    }
+  function sendPacket(device, cast, packet, output, sub) {
+    if (!sub.ready) return;
+    if (sub.skipUntilConfig && packet.type !== 'configuration') return;
+    sub.skipUntilConfig = false;
     return new Promise(resolve => {
       const id = ++cast.packetId;
       const timeout = setTimeout(() => {
-        if (cast.subscription === sub) dropPort(cast);
+        if (cast.subscriptions.get(output) === sub) dropPort(cast, output);
         resolve();
       }, 1200);
       sub.pending = id;
@@ -102,7 +101,7 @@ export function createSessions({ devices, adbPath, serverPath, desiredProfile, w
       try {
         sub.port.postMessage({ id, packet, rotation: device.rotation, revision: device.geometryRevision });
       } catch {
-        dropPort(cast);
+        dropPort(cast, output);
       }
     });
   }
@@ -119,7 +118,12 @@ export function createSessions({ devices, adbPath, serverPath, desiredProfile, w
           catch { if (device.cast === cast) changeGeometry(device, null, cast.session.getSize()); }
         }
         if (device.cast !== cast) break;
-        await sendPacket(device, cast, value);
+        const deliveries = [];
+        for (const [output, sub] of cast.subscriptions) {
+          const sent = sendPacket(device, cast, value, output, sub);
+          if (sent) deliveries.push(sent);
+        }
+        if (deliveries.length) await Promise.all(deliveries);
       }
     } finally {
       reader.releaseLock();
@@ -130,7 +134,7 @@ export function createSessions({ devices, adbPath, serverPath, desiredProfile, w
     const cast = device.cast;
     if (!cast) return;
     device.cast = null;
-    dropPort(cast);
+    for (const output of outputs) dropPort(cast, output);
     changeGeometry(device, null, null);
     await cast.session.close();
   }
@@ -183,7 +187,7 @@ export function createSessions({ devices, adbPath, serverPath, desiredProfile, w
           await session.close();
           return;
         }
-        const active = { session, profile: next, epoch, generation: ++nextGeneration, packetId: 0, consumed: false };
+        const active = { session, profile: next, epoch, generation: ++nextGeneration, packetId: 0, consumed: false, subscriptions: new Map() };
         device.cast = active;
         device.mirror = 'ready';
         syncPort(device, active);

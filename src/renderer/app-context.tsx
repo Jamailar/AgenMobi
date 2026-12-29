@@ -19,7 +19,7 @@ export interface AppApi {
   run<T = unknown>(name: string, payload?: unknown, success?: string): Promise<T | undefined>;
   openConnect(): void;
   openLaunch(deviceIds: string[]): void;
-  startJob(kind: Exclude<JobKind, 'launch' | 'videos'>, deviceIds: string[]): Promise<void>;
+  startJob(kind: Exclude<JobKind, 'launch'>, deviceIds: string[]): Promise<void>;
   editGroup(groupId?: string, deviceIds?: string[]): void;
   startSync(groupId: string): void;
   rename(deviceId: string): void;

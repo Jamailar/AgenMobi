@@ -315,9 +315,9 @@ export async function readGeometry({ transportId, adbPath } = {}) {
   return geometry;
 }
 
-export async function captureScreen({ transportId, adbPath } = {}) {
+export async function captureScreen({ transportId, adbPath, timeoutMs = 20_000 } = {}) {
   const png = await runAdb(adbPath, [...transportArg(transportId), 'exec-out', 'screencap', '-p'], {
-    timeoutMs: 20_000,
+    timeoutMs,
     maxBytes: PNG_LIMIT,
   });
   if (png.length < 24 || !png.subarray(0, 8).equals(PNG_SIGNATURE) || png.toString('ascii', 12, 16) !== 'IHDR') {

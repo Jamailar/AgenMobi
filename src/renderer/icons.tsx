@@ -2,6 +2,7 @@ import type { SVGProps } from 'react';
 
 // 24px stroke icons drawn for AgenMobi. Stroke width and caps follow the UI spec (1.75, round).
 const paths = {
+  pulse: <path d="M2 12h5l3-8 4 16 3-8h5" />,
   broadcast: <><circle cx="12" cy="12" r="2" /><path d="M8 7.5a6 6 0 0 0 0 9m8-9a6 6 0 0 1 0 9M5 4.5a10.4 10.4 0 0 0 0 15m14-15a10.4 10.4 0 0 1 0 15" /></>,
   wall: <><rect x="3" y="3" width="7.5" height="9" rx="1.8" /><rect x="13.5" y="3" width="7.5" height="6" rx="1.8" /><rect x="3" y="15" width="7.5" height="6" rx="1.8" /><rect x="13.5" y="12" width="7.5" height="9" rx="1.8" /></>,
   table: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M3 14.5h18M10 9v11" /></>,

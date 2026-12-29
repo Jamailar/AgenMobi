@@ -5,6 +5,7 @@ import { Icon, type IconName } from '../icons';
 import { AutoTextarea, Button, Kbd, Menu, useTabIndicator, useToast } from '../ui';
 import { VideoCanvas, type PointerPosition } from '../VideoCanvas';
 import { DeviceAgent } from '../DeviceAgent';
+import { WebLatency } from '../web/Latency';
 import { canRemove, connectionText, deviceSubtitle, simText, statusLabel, timeAgo } from '../text';
 import type { Device, DeviceKey } from '../types';
 import { PlatformIcon } from '../platform-icons';
@@ -27,6 +28,7 @@ export function DetailPage({ device }: { device: Device }) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const web = window.agenmobi.web;
   const [panel, setPanel] = useState<'control' | 'ai'>('control');
   const [keyboardActive, setKeyboardActive] = useState(false);
   const [imeAnchor, setImeAnchor] = useState({ left: '50%', top: '82%' });
@@ -40,7 +42,8 @@ export function DetailPage({ device }: { device: Device }) {
   const online = device.status === 'online';
   const isLeader = state.group?.leaderId === device.id;
   const manual = online && (device.control === 'human' || (device.control === 'group' && isLeader));
-  const canKeyboard = manual && device.platform !== 'ios';
+  const touchBrowser = Boolean(web && window.matchMedia('(pointer: coarse)').matches);
+  const canKeyboard = !touchBrowser && manual && device.platform !== 'ios';
   const aiHolds = device.control === 'ai' || device.control === 'taking_over';
 
   const close = useCallback(() => void run('focus', { deviceId: null }), [run]);
@@ -180,6 +183,7 @@ export function DetailPage({ device }: { device: Device }) {
         <button type="button" className="back" onClick={close} title={t('nav.backDevicesTitle')}><Icon name="chevronLeft" size={16} />{t('nav.backDeviceWall')}</button>
         <button type="button" className="crumb-name" onClick={() => rename(device.id)} title={t('app.renameTitle')}>{device.name}</button>
       </div>
+      {web && <WebLatency />}
       {device.registered !== false && <Menu items={[
         { label: t('app.renameTitle'), icon: 'edit', onSelect: () => rename(device.id) },
         { label: t('table.removeDevice'), icon: 'trash', danger: true, disabled: !canRemove(device), onSelect: () => forget(device.id) },
@@ -244,14 +248,14 @@ export function DetailPage({ device }: { device: Device }) {
       </div>
 
       <aside className={`inspect${panel === 'ai' ? ' inspect-ai' : ''}`}>
-        <div className="inspect-tabs">
+        {!web && <div className="inspect-tabs">
           <div className="tabs tabs-pill tabs-seg tabs-fill" role="tablist" aria-label={t('detail.deviceTabsAria')} ref={tabsRef}>
             <button type="button" role="tab" aria-selected={panel === 'control'} className={panel === 'control' ? 'active' : ''} onClick={() => setPanel('control')}>
               <Icon name="hand" size={14} />{t('detail.tabControl')}</button>
             <button type="button" role="tab" aria-selected={panel === 'ai'} className={panel === 'ai' ? 'active' : ''} onClick={() => setPanel('ai')}>
               <Icon name="ai" size={14} />{t('detail.tabAi')}{aiHolds && <span className="dot dot-ai" />}</button>
           </div>
-        </div>
+        </div>}
         {panel === 'ai' ? <DeviceAgent key={device.id} deviceId={device.id} available={online && device.registered !== false && device.control !== 'group' && device.control !== 'busy' && device.control !== 'taking_over'}
           canSchedule={device.registered !== false}
           unavailableReason={!online ? statusLabel(device.status) : device.registered === false ? t('detail.unavailableUnregistered') : device.control === 'group' ? t('detail.unavailableGroup') : device.control === 'busy' ? t('detail.unavailableBusy') : t('detail.unavailableGeneric')} /> : <div className="inspect-pane" key="control">
@@ -262,7 +266,7 @@ export function DetailPage({ device }: { device: Device }) {
               onChange={event => setText(event.target.value)}
               onKeyDown={event => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && text) { event.preventDefault(); send(); } }} />
             <div className="composer-bar">
-              <span className="hint">{device.platform !== 'ios' ? t('detail.typeHintAndroid') : <>{t('detail.typeHintIos', { mod: '' })}<Kbd>{mod}V</Kbd></>}</span>
+              <span className="hint">{device.platform !== 'ios' ? t(touchBrowser ? 'web.touch' : web ? 'web.keyboard' : 'detail.typeHintAndroid') : <>{t('detail.typeHintIos', { mod: '' })}<Kbd>{mod}V</Kbd></>}</span>
               <button type="submit" className="composer-send" disabled={!text || !manual || sending} onClick={send}
                 aria-label={t('detail.sendToPhoneAria')} title={t('detail.sendTitle', { mod })}>{sending ? <span className="spinner" /> : <Icon name="send" size={14} />}</button>
             </div>
@@ -272,9 +276,11 @@ export function DetailPage({ device }: { device: Device }) {
         <section>
           <h2>{t('detail.actions')}</h2>
           <div className="rows">
+            {web && <Row icon="phone" label={t('web.wake')} disabled={!manual} onClick={() => void run('wake', { deviceId: device.id })} />}
             <Row icon="launch" label={t('wall.openApp')} disabled={!online} onClick={() => openLaunch([device.id])} />
-            <Row icon="camera" label={t('detail.screenshotToMac')} disabled={!online} onClick={() => void startJob('screenshot', [device.id])} />
+            <Row icon="camera" label={t(web ? 'wall.screenshot' : 'detail.screenshotToMac')} disabled={!online} onClick={() => void startJob('screenshot', [device.id])} />
             <Row icon="image" label={t('wall.sendPictures')} disabled={!online} onClick={() => void startJob('pictures', [device.id])} />
+            {web && <Row icon="file" label={t('job.kind.videos')} disabled={!online} onClick={() => void startJob('videos', [device.id])} />}
             <Row icon="apk" label={t('wall.installApk')} disabled={!online} onClick={() => void startJob('install', [device.id])} />
             <Row icon="volUp" label={t('detail.volUp')} hint={`${mod}↑`} disabled={!manual} onClick={() => press('VOLUME_UP')} />
             <Row icon="volDown" label={t('detail.volDown')} hint={`${mod}↓`} disabled={!manual} onClick={() => press('VOLUME_DOWN')} />

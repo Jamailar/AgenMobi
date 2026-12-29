@@ -28,7 +28,7 @@ async function browseBonjour(signal) {
   return names;
 }
 
-export function createWirelessReconnect({ adbPath, devices, refresh }) {
+export function createWirelessReconnect({ adbPath, devices, refresh, discoverServices = listMdnsServices }) {
   const controller = new AbortController();
   const { signal } = controller;
   const attempts = new Map();
@@ -37,7 +37,7 @@ export function createWirelessReconnect({ adbPath, devices, refresh }) {
 
   function discover() {
     discovery ??= Promise.all([
-      listMdnsServices({ adbPath, signal }).catch(() => []),
+      discoverServices({ adbPath, signal, type: CONNECT }).catch(() => []),
       browseBonjour(signal),
     ]).finally(() => { discovery = undefined; });
     return discovery;

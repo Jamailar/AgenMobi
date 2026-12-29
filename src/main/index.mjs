@@ -1,18 +1,20 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, MessageChannelMain, clipboard, dialog, ipcMain, nativeImage, nativeTheme, powerSaveBlocker, safeStorage, session, shell } from 'electron';
 import { constants } from 'node:fs';
 import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { z } from 'zod';
-import { device as deviceFields, deviceKey, fault, id, ids, localeSchema, packageName, pixel, publishFields, publishTools, text, tools as mcpTools, workflowTools } from '../shared/contracts.mjs';
-import { connectDevice, listLaunchableApps, pairDevice, runAdb, watchDevices } from './adb.mjs';
+import { device as deviceFields, fault, id, ids, localeSchema, packageName, publishFields, publishTools, tools as mcpTools, workflowTools } from '../shared/contracts.mjs';
+import { runAdb, watchDevices } from './adb.mjs';
 import { createMediaManager, mediaCommands } from './media/manager.mjs';
 import { mediaTools } from './media/tools.mjs';
 import { openStore } from './store.mjs';
 import { createRegistry, runtime } from './registry.mjs';
 import { createIosDevices } from './ios/devices.mjs';
 import { createSessions } from './sessions.mjs';
+import { desktopWeb, webCommands } from './desktop-web.mjs';
+import { webOutput } from '../web/console.mjs';
 import { createControl } from './control.mjs';
 import { createJobs } from './jobs.mjs';
 import { createPublishAgent } from './publish-agent.mjs';
@@ -33,10 +35,10 @@ import { resolveWorkflowTargets, resolveVideoTask, videoRequestFingerprint } fro
 import { xhsVideoPreset } from './xhs-video-preset.mjs';
 import { prepareXhsPublication } from './xhs-publication-request.mjs';
 import { createQrPairing } from './qr-pair.mjs';
-import { createWirelessReconnect, supportsWirelessReconnect } from './wireless-reconnect.mjs';
-import { accountInput, accountPlatformInput, createAccounts, deviceContextInput, platform, simInput, slot } from './accounts.mjs';
+import { createWirelessReconnect } from './wireless-reconnect.mjs';
+import { createAccounts, slot } from './accounts.mjs';
 import { createAirplay } from './airplay.mjs';
-import { readAppAccount } from './account-profile.mjs';
+import { consoleCommands, consoleView, dispatchConsole } from './device-console.mjs';
 import { createAirplayControllers } from './airplay-mouse.mjs';
 import { createMacBluetooth } from './airplay-mac-bluetooth.mjs';
 import { createSmsBridge, smsPairingKey } from './sms-bridge.mjs';
@@ -55,6 +57,8 @@ let adbWatcher;
 let wirelessReconnect;
 let stopRpc;
 let sessions;
+let webHost;
+let webUnavailable = false;
 let control;
 let registry;
 let iosDevices;
@@ -91,7 +95,6 @@ let uiLocale = app.getLocale().toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
 const selections = new Map();
 
 const shape = fields => z.object(fields).strict();
-const address = z.string().trim().min(1).max(255);
 const airplaySlotId = z.string().regex(/^iphone-airplay-[a-f0-9-]{36}$/);
 const airplayControllerId = z.string().regex(/^(?:[A-F0-9]{12}(?::[A-F0-9]{12})?|mac:[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12})$/);
 const pointerCoordinate = z.number().min(0).max(1);
@@ -99,9 +102,10 @@ const airplayPoint = {
   id: airplaySlotId, x: pointerCoordinate, y: pointerCoordinate, frameTimestamp: z.number().int().positive(),
 };
 const kind = z.enum(['pictures', 'install', 'launch', 'screenshot']);
-const jobErrorMessage = error => typeof error === 'string' ? error : error?.message;
 const commands = {
   ...mediaCommands,
+  ...webCommands,
+  ...consoleCommands,
   state: shape({}),
   setLocale: shape({ locale: localeSchema }),
   addAirplay: shape({ name: z.string().trim().min(1).max(40) }),
@@ -116,31 +120,11 @@ const commands = {
   airplaySystemAction: shape({ id: airplaySlotId, action: z.enum(['home', 'appSwitcher']) }),
   airplayTap: shape(airplayPoint),
   airplayDrag: shape({ ...airplayPoint, toX: pointerCoordinate, toY: pointerCoordinate }),
-  pair: shape({ address, code: z.string().regex(/^\d{6}$/) }),
-  startQrPair: shape({}),
-  cancelQrPair: shape({ id }),
-  connect: shape({ address }),
-  reconnectDevice: shape(deviceFields),
   setAdbPath: shape({}),
   openAdbDownload: shape({}),
-  rename: shape({ ...deviceFields, name: z.string().trim().min(1).max(60) }),
-  link: shape({ ...deviceFields, existingId: id.nullable() }),
-  saveGroup: shape({ id: id.optional(), name: z.string().trim().min(1).max(60), deviceIds: ids.min(1) }),
-  deleteGroup: shape({ groupId: id }),
   focus: shape({ deviceId: id.nullable() }),
   setVisible: shape({ deviceIds: ids }),
-  pointer: shape({ ...deviceFields, action: z.enum(['down', 'move', 'up', 'cancel']), x: pixel, y: pixel,
-    width: pixel.min(1), height: pixel.min(1), rotation: z.number().int().min(0).max(270), revision: z.number().int().nonnegative() }),
-  scroll: shape({ ...deviceFields, x: pixel, y: pixel, width: pixel.min(1), height: pixel.min(1),
-    rotation: z.number().int().min(0).max(270), revision: z.number().int().nonnegative(),
-    dx: z.number().min(-16).max(16), dy: z.number().min(-16).max(16) }),
-  paste: shape({ ...deviceFields, text }),
-  typeText: shape({ ...deviceFields, text }),
-  pressKey: shape({ ...deviceFields, key: deviceKey, shift: z.boolean().optional() }),
-  listApps: shape({ deviceIds: ids.min(1) }),
   forget: shape(deviceFields),
-  takeover: shape(deviceFields),
-  resync: shape(deviceFields),
   startGroup: shape({ groupId: id, leaderId: id }),
   stopGroup: shape({}),
   chooseFiles: shape({ kind: z.enum(['pictures', 'install', 'attachments']) }),
@@ -153,13 +137,6 @@ const commands = {
   ...deviceAgentCommands,
   startPublishTask: shape({ ...publishFields, selectionId: id.optional() }),
   cancelPublishTask: publishTools.cancel_publish_task.params,
-  saveAccount: shape(accountInput),
-  saveAccountPlatform: shape(accountPlatformInput),
-  saveDeviceContext: shape(deviceContextInput),
-  readAppAccount: shape({ ...deviceFields, platform }),
-  deleteAccount: shape({ accountId: id }),
-  saveSims: shape({ ...deviceFields, sims: z.array(simInput).max(4) }),
-  scanDevice: shape(deviceFields),
   pairSms: shape({ ...deviceFields, key: smsPairingKey }),
   listSms: shape(deviceFields),
   copySmsCode: shape({ ...deviceFields, messageId: z.uuid() }),
@@ -246,37 +223,10 @@ function airplayDeviceState() {
 
 function state() {
   return {
-    devices: [...registry.devices.values()].map(device => ({
-      id: device.id, name: device.record.name, model: device.record.model, status: device.status,
-      mirror: device.mirror, control: control.mode(device), rotation: device.rotation, error: device.error,
-      platform: device.platform, osVersion: device.record.osVersion || '',
-      manufacturer: device.record.manufacturer || '', androidVersion: device.record.androidVersion || '',
-      connection: device.row?.connectionType ?? null, address: device.row?.serial ?? null,
-      registered: Boolean(device.record.aliases),
-      canReconnect: Boolean(adbPath && supportsWirelessReconnect(device)),
-      note: device.record.note || '',
-      context: device.record.context || '',
-      contextUpdatedAt: device.record.contextUpdatedAt ?? null,
-      sims: device.record.sims ?? [], installedPlatforms: device.record.installedPlatforms ?? [],
-      scannedAt: device.record.scannedAt ?? null,
-      sms: smsBridge?.state(device.id) ?? null,
-      simBalances: simBalances?.view(device.record) ?? {},
-    })),
-    accounts: accounts.view(),
-    customPlatforms: store.read().customPlatforms ?? [],
-    groups: store.read().groups,
-    group: control.groupState(),
-    focusedId,
-    jobs: store.read().jobs.slice(-30).map(job => ({
-      id: job.id, kind: job.kind, createdAt: job.createdAt,
-      retryable: job.targets.some(target => target.status === 'failed' && target.retryable ||
-        target.items?.some(item => item.status === 'failed' && item.retryable)),
-      targets: job.targets.map(target => ({
-        deviceId: target.deviceId, status: target.status, error: jobErrorMessage(target.error),
-        items: target.items?.map(item => ({ label: item.label, status: item.status, error: jobErrorMessage(item.error) })),
-      })),
-    })),
+    ...consoleView({ registry, control, store, accounts, adbPath, focusedId, smsBridge, simBalances }),
     mcp: mcpConfig,
+    webEnabled: webHost?.enabled() ?? false,
+    webUnavailable, platform: process.platform,
     workflowApi: workflowApiState(),
     agent: publishAgent.state(),
     deviceAgent: { ...agentSchedules.state(), runs: deviceAgent.state() },
@@ -294,7 +244,9 @@ function state() {
 }
 
 function changed() {
-  if (broadcast || closing) return;
+  if (closing) return;
+  webHost?.viewer.changed();
+  if (broadcast) return;
   broadcast = setTimeout(() => {
     broadcast = undefined;
     if (window && !window.isDestroyed()) window.webContents.send('agenmobi:state', state());
@@ -315,12 +267,6 @@ function requireAdb() {
 /** ADB is only needed when an Android phone takes part; iPhones run through the iOS bridge. */
 function requireAdbFor(deviceIds) {
   if (deviceIds.some(id => registry.devices.get(id)?.platform !== 'ios')) requireAdb();
-}
-
-async function readApps(device) {
-  if (device.platform !== 'ios') return listLaunchableApps({ adbPath, transportId: device.row.transportId });
-  const apps = await device.row.ios.listApps();
-  return apps.map(app => ({ packageName: app.bundleId, name: app.name, userApp: app.userApp }));
 }
 
 async function pickSelection(selectionKind) {
@@ -460,6 +406,13 @@ async function invoke(name, input) {
   const parsed = commands[name].safeParse(input ?? {});
   if (!parsed.success) throw fault('INVALID_ARGUMENT', '操作参数无效');
   const args = parsed.data;
+  if (Object.hasOwn(consoleCommands, name)) {
+    return dispatchConsole(name, args, { registry, control, store, accounts, jobs, adbPath, changed, sessions, qrPairing, wirelessReconnect });
+  }
+  if (Object.hasOwn(webCommands, name)) {
+    if (!webHost) throw new Error('Web service unavailable');
+    return webHost.invoke(name, args);
+  }
   if (Object.hasOwn(mediaCommands, name)) {
     if (!media) {
       if (name === 'mediaSnapshot') return { available: false, rows: [] };
@@ -485,29 +438,11 @@ async function invoke(name, input) {
     case 'airplaySystemAction':
     case 'airplayTap':
     case 'airplayDrag': return invokeAirplay(name, args);
-    case 'pair':
-      requireAdb();
-      return pairDevice({ adbPath, ...args });
-    case 'startQrPair':
-      requireAdb();
-      return qrPairing.start();
-    case 'cancelQrPair':
-      qrPairing.cancel(args.id);
-      return;
-    case 'connect':
-      requireAdb();
-      return connectDevice({ adbPath, ...args });
-    case 'reconnectDevice': {
-      requireAdb();
-      const device = control.getDevice(args.deviceId);
-      if (!supportsWirelessReconnect(device)) throw fault('INVALID_ARGUMENT', '该设备没有无线调试连接记录');
-      return wirelessReconnect.reconnect(device);
-    }
     case 'setAdbPath': {
       const result = await dialog.showOpenDialog(window, { title: uiLocale === 'zh-CN' ? '选择 adb 可执行文件' : 'Select adb executable', properties: ['openFile'] });
       if (result.canceled) return null;
       const [path] = result.filePaths;
-      if (basename(path) !== 'adb' || !await executable([path])) throw fault('INVALID_ARGUMENT', '请选择 Platform Tools 中的 adb');
+      if (basename(path).toLowerCase() !== (process.platform === 'win32' ? 'adb.exe' : 'adb') || !await executable([path])) throw fault('INVALID_ARGUMENT', '请选择 Platform Tools 中的 adb');
       await store.update(draft => { draft.adbPath = path; });
       app.relaunch();
       app.quit();
@@ -515,32 +450,6 @@ async function invoke(name, input) {
     }
     case 'openAdbDownload':
       await shell.openExternal(platformToolsUrl);
-      return;
-    case 'rename': {
-      const device = control.getDevice(args.deviceId);
-      if (!device.record.aliases) throw fault('DEVICE_NOT_FOUND', '请先登记设备');
-      await store.update(draft => { draft.devices.find(item => item.id === device.id).name = args.name; });
-      device.record = store.read().devices.find(item => item.id === device.id);
-      changed();
-      return;
-    }
-    case 'link': return registry.link(args.deviceId, args.existingId);
-    case 'saveGroup': {
-      const deviceIds = [...new Set(args.deviceIds)];
-      for (const id of deviceIds) if (!control.getDevice(id).record.aliases) throw fault('DEVICE_NOT_FOUND', '请先登记设备');
-      const groupId = args.id || randomUUID();
-      await store.update(draft => {
-        const index = draft.groups.findIndex(group => group.id === groupId);
-        const group = { id: groupId, name: args.name, deviceIds };
-        if (index === -1) draft.groups.push(group);
-        else draft.groups[index] = group;
-      });
-      changed();
-      return { groupId };
-    }
-    case 'deleteGroup':
-      await store.update(draft => { draft.groups = draft.groups.filter(group => group.id !== args.groupId); });
-      changed();
       return;
     case 'focus':
       if (args.deviceId !== null && !readAirplaySlots().some(slot => slot.id === args.deviceId)) control.getDevice(args.deviceId);
@@ -553,25 +462,6 @@ async function invoke(name, input) {
       visibleIds = new Set(args.deviceIds.slice(0, 8));
       sessions.syncAll();
       return;
-    case 'pointer': return control.pointer(args);
-    case 'scroll': return control.scroll(args);
-    case 'listApps': {
-      requireAdbFor(args.deviceIds);
-      const online = args.deviceIds.map(id => control.getDevice(id)).filter(device => device.status === 'online' && device.row);
-      if (!online.length) throw fault('DEVICE_OFFLINE', '所选设备都不在线');
-      const results = await Promise.allSettled(online.slice(0, 8).map(readApps));
-      const apps = new Map();
-      for (const result of results) {
-        if (result.status !== 'fulfilled') continue;
-        for (const item of result.value) {
-          const prior = apps.get(item.packageName);
-          apps.set(item.packageName, { ...item, devices: (prior?.devices ?? 0) + 1 });
-        }
-      }
-      if (!apps.size) throw fault('RESULT_UNKNOWN', results.find(item => item.status === 'rejected')?.reason?.message || '无法读取应用列表');
-      return { scanned: results.filter(item => item.status === 'fulfilled').length,
-        apps: [...apps.values()].sort((a, b) => b.devices - a.devices || Number(b.userApp) - Number(a.userApp) || a.packageName.localeCompare(b.packageName)) };
-    }
     case 'forget': {
       const device = control.getDevice(args.deviceId);
       if (device.status !== 'offline' || device.row) {
@@ -590,16 +480,6 @@ async function invoke(name, input) {
       if (smsPaired) await smsBridge.unpair(args.deviceId);
       await deviceAgent.clearHistory(args.deviceId).catch(() => {});
       return agentSchedules.removeDevice(args.deviceId);
-    }
-    case 'paste': return control.paste(args);
-    case 'typeText': return control.typeText(args);
-    case 'pressKey': return control.pressKey(args);
-    case 'takeover': return control.takeover(args.deviceId);
-    case 'resync': {
-      const device = control.getDevice(args.deviceId);
-      const cast = await sessions.waitForCast(device);
-      device.snapshot = null;
-      return cast.session.resetVideo();
     }
     case 'startGroup': {
       if (warming || control.groupState()) throw fault('DEVICE_BUSY', '请先停止当前群控');
@@ -696,10 +576,6 @@ async function invoke(name, input) {
       return publishAgent.submit({ ...request, files: selection?.paths });
     }
     case 'cancelPublishTask': return publishAgent.cancel(args.taskId);
-    case 'saveAccount': return accounts.save(args);
-    case 'saveAccountPlatform': return accounts.savePlatform(args);
-    case 'saveDeviceContext': return accounts.saveDeviceContext(args);
-    case 'deleteAccount': return accounts.remove(args.accountId);
     case 'pairSms': return smsBridge.pair(control.getDevice(args.deviceId), args.key);
     case 'listSms': return smsBridge.list(args.deviceId);
     case 'copySmsCode': return smsBridge.copy(args.deviceId, args.messageId);
@@ -715,8 +591,8 @@ async function invoke(name, input) {
         for (const slot of slots) {
           try {
             const device = control.getDevice(deviceId);
-            await control.withDevice(deviceId, transport => simBalances.send(device, slot, transport));
-            results.push({ deviceId, slot });
+            const source = await control.withDevice(deviceId, transport => simBalances.queryBalance(device, slot, transport));
+            results.push({ deviceId, slot, source });
           } catch (error) {
             results.push({ deviceId, slot, error: error.code ? error.message : '无法启动后台查询' });
           }
@@ -724,14 +600,6 @@ async function invoke(name, input) {
         return results;
       }));
       return results.flat();
-    }
-    case 'saveSims': return accounts.saveSims(args.deviceId, args.sims);
-    case 'scanDevice': return accounts.scan(args.deviceId);
-    case 'readAppAccount': {
-      if (control.getDevice(args.deviceId).platform !== 'android') throw fault('UNSUPPORTED', '从主页读取仅支持安卓设备');
-      if (!adbPath) throw fault('ADB_UNAVAILABLE', '请先选择 Android Platform Tools 中的 adb');
-      return control.withDevice(args.deviceId, ({ transportId, assertCurrent }) =>
-        readAppAccount({ adbPath, transportId, assertCurrent, platformId: args.platform }));
     }
   }
 }
@@ -1223,7 +1091,7 @@ async function boot() {
   const dataDir = app.getPath('userData');
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   store = await openStore(join(dataDir, 'state.json'));
-  media = await createMediaManager({
+  if (process.platform === 'darwin') media = await createMediaManager({
     directory: join(dataDir, 'media'),
     tools: mediaTools(app.isPackaged ? join(process.resourcesPath, '..') : join(root, '.m0/media', process.arch)),
     async pick(subtitle) {
@@ -1239,11 +1107,15 @@ async function boot() {
       return () => powerSaveBlocker.stop(token);
     },
   }).catch(() => undefined);
+  const windows = process.platform === 'win32';
+  const adbName = windows ? 'adb.exe' : 'adb';
+  const androidHome = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT ||
+    (windows ? join(process.env.LOCALAPPDATA || homedir(), 'Android', 'Sdk') : join(homedir(), 'Library/Android/sdk'));
   adbPath = await executable([adbFromEnv, store.read().adbPath,
-    !app.isPackaged && join(root, '.m0/platform-tools/adb'),
-    join(homedir(), 'Library/Android/sdk/platform-tools/adb'), '/opt/homebrew/bin/adb', '/usr/local/bin/adb', ...fromPath('adb'),
-    // The installer ships Platform Tools; an existing local install wins so its ADB server version is kept.
-    app.isPackaged && join(process.resourcesPath, 'platform-tools/adb')]);
+    !app.isPackaged && join(root, '.m0/platform-tools', adbName),
+    join(androidHome, 'platform-tools', adbName), ...fromPath(adbName),
+    ...(!windows ? ['/opt/homebrew/bin/adb', '/usr/local/bin/adb'] : []),
+    app.isPackaged && join(process.resourcesPath, 'platform-tools', adbName)]);
   adbError = adbPath ? undefined : '未找到 ADB，请选择 Android Platform Tools 中的 adb';
   qrPairing = createQrPairing({ adbPath, changed });
   if (process.platform === 'darwin') {
@@ -1286,13 +1158,13 @@ async function boot() {
         window.isVisible() && !window.isMinimized()),
     });
   }
-  const node = await executable([process.env.AGENMOBI_NODE, process.env.npm_node_execpath, ...fromPath('node'),
-    '/opt/homebrew/bin/node', '/usr/local/bin/node']);
+  const node = await executable([process.env.AGENMOBI_NODE, process.env.npm_node_execpath,
+    ...fromPath(windows ? 'node.exe' : 'node'), ...(!windows ? ['/opt/homebrew/bin/node', '/usr/local/bin/node'] : [])]);
   const rendezvous = join(dataDir, 'mcp-socket');
   const bridgePath = join(root, 'src/mcp/index.mjs');
   mcpConfig = {
-    command: node || '/usr/bin/env', args: node ? [bridgePath] : ['node', bridgePath],
-    env: { AGENMOBI_RENDEZVOUS: rendezvous },
+    command: node || process.execPath, args: [bridgePath],
+    env: { AGENMOBI_RENDEZVOUS: rendezvous, ...(!node && { ELECTRON_RUN_AS_NODE: '1' }) },
   };
 
   registry = createRegistry({ store, adbPath, changed, transportChanged });
@@ -1301,12 +1173,16 @@ async function boot() {
       adbPath, devices: registry.devices, refresh: () => adbWatcher?.refresh(),
     });
   }
-  iosDevices = createIosDevices({ store, devices: registry.devices, runtime, changed, transportChanged });
+  if (!windows) iosDevices = createIosDevices({ store, devices: registry.devices, runtime, changed, transportChanged });
   sessions = createSessions({
-    devices: registry.devices, adbPath, changed,
+    devices: registry.devices, adbPath, changed, createChannel: () => new MessageChannelMain(),
     serverPath: join(app.isPackaged ? process.resourcesPath : join(root, '.m0'), 'scrcpy-server-v3.3.3'),
-    desiredProfile: device => device.id === focusedId && wantsVideo(device) ? 'detail'
-      : wantsVideo(device) || device.owner || control.inGroup(device) || warming?.has(device.id) ? 'preview' : null,
+    extraOutputs: [webOutput(() => webHost?.viewer)],
+    desiredProfile: device => {
+      const remote = webHost?.viewer.profile(device);
+      if ((device.id === focusedId && wantsVideo(device)) || remote === 'detail') return 'detail';
+      return remote || wantsVideo(device) || device.owner || control.inGroup(device) || warming?.has(device.id) ? 'preview' : null;
+    },
     wantsVideo,
     sendVideo,
     onGeometryChanged: device => control.onGeometryChanged(device),
@@ -1323,7 +1199,8 @@ async function boot() {
   });
   clipboardSync.start();
   accounts = createAccounts({ store, adbPath, getDevice: control.getDevice, changed });
-  simBalances = createSimBalances({ store, getAdbPath: () => adbPath, changed });
+  simBalances = createSimBalances({ store, getAdbPath: () => adbPath, changed,
+    ocrPath: join(app.isPackaged ? process.resourcesPath : join(root, '.m0'), 'carrier-balance-ocr') });
   smsBridge = createSmsBridge({ store, safeStorage, getAdbPath: () => adbPath, changed,
     writeClipboard: value => clipboard.writeText(value), onMessage: simBalances.receive });
   jobs = createJobs({ store, adbPath, withDevice: control.withDevice, onChange: changed });
@@ -1349,6 +1226,17 @@ async function boot() {
   await agentSchedules.init();
   stopRpc = await startLocalRpc({ rendezvous, request: mcpRequest, onDisconnect: control.disconnect });
   await syncWorkflowApi();
+  try {
+    webHost = await desktopWeb({
+      context: { registry, control, store, accounts, jobs, adbPath, changed, sessions, qrPairing, wirelessReconnect },
+      directory: dataDir, webRoot: join(root, 'dist/web/public'), version: app.getVersion(),
+      getAdbError: () => adbError, forget: deviceId => invoke('forget', { deviceId }),
+      openBrowser: url => shell.openExternal(url),
+    });
+  } catch (error) {
+    webUnavailable = true;
+    console.error('Could not initialize Web access:', error.code || error.name);
+  }
 
   ipcMain.handle('agenmobi:invoke', (event, name, args) => {
     if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame) throw fault('CONTROL_DENIED', '无效的桌面请求');
@@ -1379,10 +1267,10 @@ async function boot() {
     });
     wirelessReconnect.start();
   }
-  void iosDevices.start().catch(error => console.error('iOS discovery failed:', error.message));
+  void iosDevices?.start().catch(error => console.error('iOS discovery failed:', error.message));
   orientationTimer = setInterval(() => {
     for (const device of registry.devices.values()) {
-      if (!device.cast || !(device.id === focusedId || device.owner || device.gesture || control.inGroup(device))) continue;
+      if (!device.cast || !(device.id === focusedId || webHost?.viewer.focused(device) || device.owner || device.gesture || control.inGroup(device))) continue;
       void Promise.resolve().then(() => sessions.refreshGeometry(device)).catch(() => {});
     }
   }, 550);
@@ -1392,6 +1280,7 @@ async function boot() {
 async function shutdown() {
   if (closing) return;
   closing = true;
+  await webHost?.stop().catch(() => {});
   await media?.close().catch(() => {});
   clearInterval(orientationTimer);
   clearTimeout(broadcast);

@@ -18,14 +18,14 @@ async function browsePairingBonjour(name, signal) {
   return null;
 }
 
-async function waitForPairing({ adbPath, signal }, name) {
+async function waitForPairing({ adbPath, signal, discover }, name) {
   const lookup = new AbortController();
   const lookupSignal = AbortSignal.any([signal, lookup.signal, AbortSignal.timeout(SCAN_MS)]);
   let bonjour;
   void browsePairingBonjour(name, lookupSignal).then(address => { bonjour = address; });
   try {
     while (!lookupSignal.aborted) {
-      const services = await listMdnsServices({ adbPath, signal: lookupSignal }).catch(() => []);
+      const services = await discover({ adbPath, signal: lookupSignal, type: PAIRING }).catch(() => []);
       lookupSignal.throwIfAborted();
       const address = services.find(service => service.name === name && service.type === PAIRING)?.address || bonjour;
       if (address) return address;
@@ -41,7 +41,7 @@ async function waitForPairing({ adbPath, signal }, name) {
   }
 }
 
-async function waitForConnection({ adbPath, signal }, guid) {
+async function waitForConnection({ adbPath, signal, discover }, guid) {
   if (!guid) return false;
   const lookup = new AbortController();
   const lookupSignal = AbortSignal.any([signal, lookup.signal, AbortSignal.timeout(CONNECT_MS)]);
@@ -52,7 +52,7 @@ async function waitForConnection({ adbPath, signal }, guid) {
     while (!lookupSignal.aborted) {
       const options = { adbPath, signal: lookupSignal, timeoutMs: 2000 };
       const [devices, services] = await Promise.all([
-        listDevices(options).catch(() => []), listMdnsServices(options).catch(() => []),
+        listDevices(options).catch(() => []), discover({ ...options, type: CONNECT }).catch(() => []),
       ]);
       lookupSignal.throwIfAborted();
       const endpoint = services.find(service => service.name === guid && service.type === CONNECT)?.address || bonjour;
@@ -74,7 +74,7 @@ async function waitForConnection({ adbPath, signal }, guid) {
   return false;
 }
 
-export function createQrPairing({ adbPath, changed }) {
+export function createQrPairing({ adbPath, changed, discover = listMdnsServices }) {
   let active = null;
 
   function publish(session, status, message, image) {
@@ -85,7 +85,7 @@ export function createQrPairing({ adbPath, changed }) {
 
   async function pair(session, name, secret) {
     const { signal } = session.controller;
-    const options = { adbPath, signal };
+    const options = { adbPath, signal, discover };
     let paired = false;
     try {
       const address = await waitForPairing(options, name);

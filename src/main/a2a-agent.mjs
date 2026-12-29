@@ -160,7 +160,7 @@ export function createA2aAgent({ handlers, store, baseUrl = 'http://127.0.0.1:47
     { id: publishImagesSkill, name: '发布小红书图文', tags: ['xiaohongshu', 'images', 'publish'],
       description: '一个 data part 提交 {skillId:"xhs_publish_images",publicationId,deviceId,accountId,xhsAccountId,title,body,workflowId?,declaration?,contentSource?}，按发布顺序附 1–9 张 JPEG、PNG 或 WebP（raw 或 url part，url 可为 http/https/局域网或 file:// 本机路径）。AgenMobi 按指令直接发布，只有指定时才设置声明。重试复用 publicationId 和原始内容。stage 含义同视频发布，只有 published=true 表示已经发布。' },
     { id: chatSkill, name: '让手机 Agent 执行任务', tags: ['chat', 'device', 'attachments', 'rpa'], inputModes: ['*/*'],
-      description: '首轮省略 contextId，一个 data part 提供 {deviceId,accountId?,skillId?:"agent_chat"}，用 text part 写要执行的指令。可另附任意 raw 文件（带 filename，内联合计最多 45 MiB）和 url part：http/https（含局域网、localhost）或 file:// 本机文件。指令里也可以直接写 Mac 上的绝对路径，Agent 会自行读取。Agent 严格按指令执行，不评估内容真实性、来源、版权或是否 AI 生成。等待提问时在原 taskId 和 contextId 下用 text 回答；确认操作用 data {approved,interactionId,revision?}。任务结束后仅带 contextId 即可继续下一轮，沿用原设备和账号。' }] });
+      description: '首轮省略 contextId，一个 data part 提供 {deviceId,accountId?,skillId?:"agent_chat"}，用 text part 写要执行的指令。可另附任意 raw 文件（带 filename，内联合计最多 45 MiB）和 url part：http/https（含局域网、localhost）或 file:// 本机文件。指令里也可以直接写本机上的绝对路径，Agent 会自行读取。Agent 严格按指令执行，不评估内容真实性、来源、版权或是否 AI 生成。等待提问时在原 taskId 和 contextId 下用 text 回答；确认操作用 data {approved,interactionId,revision?}。任务结束后仅带 contextId 即可继续下一轮，沿用原设备和账号。' }] });
   const locks = new Map();
   // The HTTP host supplies a verified principal, never a value from the RPC body.
   const defaultOwner = () => typeof defaultPrincipal === 'function' ? defaultPrincipal() : defaultPrincipal;

@@ -12,13 +12,13 @@ const tone: Record<JobStatus, Tone | ''> = {
 };
 
 /** Batch device operations (pictures, APKs, apps, screenshots), newest first. */
-export function JobsList() {
+export function JobsList({ history }: { history?: Job[] } = {}) {
   const { t } = useLocale();
   const { state } = useApp();
-  const jobs = state.jobs.slice().reverse();
+  const jobs = (history ?? state.jobs).slice().reverse();
   if (!jobs.length) return null;
   return <section className="block">
-    <h2>{t('jobs.sectionTitle')}</h2>
+    {!history && <h2>{t('jobs.sectionTitle')}</h2>}
     <ul className="list">{jobs.map(job => <JobRow key={job.id} job={job} />)}</ul>
   </section>;
 }
@@ -44,6 +44,7 @@ function JobRow({ job }: { job: Job }) {
       <Icon name="chevronDown" size={14} className="chev" />
     </button>
     {open && <div className="job-body">
+      {window.agenmobi.web && <span className="muted">{[new Date(job.createdAt).toLocaleString(), job.packageName].filter(Boolean).join(" · ")}</span>}
       {job.targets.map(target => <div key={target.deviceId} className="job-target">
         <div className="row between">
           <span>{state.devices.find(device => device.id === target.deviceId)?.name ?? t('common.removedDevice')}</span>

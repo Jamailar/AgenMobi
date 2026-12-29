@@ -72,11 +72,12 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return Boolean(findDeviceRecord(store.read(), deviceId));
   }
 
-  async function save(input) {
+  async function save(input, checkDevice) {
     if (input.deviceId !== null && !deviceExists(input.deviceId)) throw fault('DEVICE_NOT_FOUND', '请先登记设备');
     const accountId = input.id || randomUUID();
     const now = new Date().toISOString();
     await store.update(draft => {
+      checkDevice?.(input.deviceId);
       if (!platformIds.includes(input.platform) && !draft.customPlatforms?.some(item => item.id === input.platform)) {
         throw fault('INVALID_ARGUMENT', '请先创建应用列');
       }
@@ -101,7 +102,7 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return { accountId };
   }
 
-  async function patch(accountId, input) {
+  async function patch(accountId, input, checkDevice) {
     if (input.deviceId !== undefined && input.deviceId !== null && !deviceExists(input.deviceId)) {
       throw fault('DEVICE_NOT_FOUND', '请先登记设备');
     }
@@ -111,12 +112,14 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
       const index = draft.accounts.findIndex(item => item.id === accountId);
       if (index === -1) throw fault('NOT_FOUND', '账号不存在');
       const previous = draft.accounts[index];
+      checkDevice?.(previous.deviceId);
       const nextPlatform = input.platform ?? previous.platform;
       if (!platformIds.includes(nextPlatform) && !draft.customPlatforms?.some(item => item.id === nextPlatform)) {
         throw fault('INVALID_ARGUMENT', '请先创建应用列');
       }
       const nextHandle = input.handle ?? previous.handle;
       const nextDeviceId = input.deviceId !== undefined ? input.deviceId : previous.deviceId;
+      checkDevice?.(nextDeviceId);
       const duplicate = draft.accounts.find(item => item.id !== accountId && item.platform === nextPlatform &&
         item.handle.toLowerCase() === nextHandle.toLowerCase() && item.deviceId === nextDeviceId);
       if (duplicate) throw fault('DUPLICATE', '这台设备上已经登记过这个账号');
@@ -157,10 +160,11 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return { platformId };
   }
 
-  async function remove(accountId, { strict = false } = {}) {
+  async function remove(accountId, { strict = false, checkDevice } = {}) {
     let removed = false;
     await store.update(draft => {
       const current = draft.accounts ?? [];
+      checkDevice?.(current.find(item => item.id === accountId)?.deviceId);
       const next = current.filter(item => item.id !== accountId);
       if (strict && next.length === current.length) throw fault('NOT_FOUND', '账号不存在');
       removed = next.length !== current.length;
@@ -170,9 +174,10 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return { deleted: removed, accountId };
   }
 
-  async function saveDeviceContext({ deviceId, note, context }) {
+  async function saveDeviceContext({ deviceId, note, context }, checkDevice) {
     const now = new Date().toISOString();
     await store.update(draft => {
+      checkDevice?.(deviceId);
       const record = findDeviceRecord(draft, deviceId);
       if (!record) throw fault('DEVICE_NOT_FOUND', '设备不存在');
       if (note !== undefined) record.note = note;
@@ -184,11 +189,12 @@ export function createAccounts({ store, adbPath, getDevice, changed }) {
     return deviceContextForMcp(deviceId);
   }
 
-  async function saveSims(deviceId, sims) {
+  async function saveSims(deviceId, sims, checkDevice) {
     if (!deviceExists(deviceId)) throw fault('DEVICE_NOT_FOUND', '请先登记设备');
     const slots = new Set(sims.map(sim => sim.slot));
     if (slots.size !== sims.length) throw fault('INVALID_ARGUMENT', '卡槽不能重复');
     await store.update(draft => {
+      checkDevice?.(deviceId);
       const record = draft.devices.find(item => item.id === deviceId);
       record.sims = [...sims].sort((a, b) => a.slot - b.slot);
       // An account cannot stay tied to a slot that no longer holds a card.

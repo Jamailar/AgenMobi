@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import net from 'node:net';
+import { parseEndpoint } from '../shared/rpc-endpoint.mjs';
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -49,7 +50,7 @@ const workflowHints = {
 const instructions = [
   '目标级任务优先交给 AgenMobi A2A Agent：先读取 MCP Resource agenmobi://agent-card（实时 Agent Card，application/json），匹配卡中已声明的 skill，再按卡中地址直接通过 A2A SendMessage 委派。只支持卡中声明的能力，不要推断能处理所有任务。',
   '同机默认 Agent Card 地址为 http://127.0.0.1:47380/.well-known/agent-card.json；实际服务地址、协议和能力以实时资源卡为准。客户端不支持 MCP Resource 时可读取此 HTTP 地址。A2A 不适用时，再用 list_workflows / run_workflow 执行已有工作流；只有需要精细操作时，才使用以下直接控制工具。',
-  'AgenMobi 让你操作用户 Mac 上连接的安卓真机和 iPhone（iOS 27 及以上，USB 连接）。',
+  'AgenMobi 让你操作电脑上连接的安卓真机，也可在 Mac 上控制 USB 接入的 iPhone（iOS 27 及以上）。',
   '1. 先调用 list_devices。按名称、型号、设备说明或 serial 选定一台手机，有指定平台账号或运营分工时，用 list_accounts / get_account / get_device_context 查看各手机与账号的定位、内容方向和规范要求，并可用 save_account、delete_account、update_device_context 维护这些记录。之后所有操作都传目标手机的 deviceId；deviceId 是稳定的硬件身份，不要按列表顺序猜测。多个 Agent 共用同一台手机时，可先调用 acquire_device 排队获取独占权，完成后调用 release_device 释放；只有 aiAvailable 为 true 的手机可以立即操作。',
   '2. 调用 get_screen 读屏。tap、swipe、long_press 的坐标以返回图片的像素为准（width × height，左上角为原点），不是手机原始分辨率，AgenMobi 会自动换算。',
   '3. 每个 snapshotId 只能用于一次 tap、swipe、long_press、type_text 或 press_key，并在 60 秒后过期。待用截图的设备占用持续至 expiresAt。操作后重新 get_screen 确认结果。',
@@ -57,12 +58,10 @@ const instructions = [
   '5. 错误以 JSON 返回 code、message、retryable 和 hint，按 hint 处理。CONTROL_DENIED 表示用户已手动接管或会话已失效，请停止并告知用户。',
 ].join('\n');
 
-async function getSocketPath() {
-  if (process.env.AGENMOBI_SOCKET) return process.env.AGENMOBI_SOCKET;
+async function getEndpoint() {
+  if (process.env.AGENMOBI_SOCKET) return { path: process.env.AGENMOBI_SOCKET };
   try {
-    const path = (await readFile(process.env.AGENMOBI_RENDEZVOUS, 'utf8')).trim();
-    if (!path.startsWith('/') || path.length > 103) throw new Error('Invalid socket path');
-    return path;
+    return parseEndpoint(await readFile(process.env.AGENMOBI_RENDEZVOUS, 'utf8'));
   } catch {
     throw new CoordinatorError('APP_NOT_RUNNING', 'AgenMobi is unavailable');
   }
@@ -85,12 +84,13 @@ class CoordinatorConnection {
   async connect() {
     if (this.socket && !this.socket.destroyed) return this.socket;
     if (this.connecting) return this.connecting;
-    this.connecting = getSocketPath().then(path => new Promise((resolve, reject) => {
+    this.connecting = getEndpoint().then(({ path, ticket }) => new Promise((resolve, reject) => {
       const socket = net.createConnection(path);
       let settled = false;
       socket.setEncoding('utf8');
       socket.on('connect', () => {
         settled = true;
+        if (ticket) socket.write(ticket + '\n');
         this.socket = socket;
         this.buffer = '';
         resolve(socket);

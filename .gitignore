@@ -10,3 +10,31 @@ __pycache__/
 # Local ESP32 firmware build artifacts
 /firmware/AgenMobiC3Mouse/build/
 /firmware/*.bin
+
+# Machine-specific configuration, login state, signing identities and captures.
+.env
+.env.*
+!.env.example
+*.local
+*.local.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+signing-password
+adbkey*
+*.sqlite*
+*.log
+/data/
+/state/
+/private/
+/deploy/
+/backups/
+/captures/
+/screenshots/
+/scripts/network/private/
+/src/web/data/
+*.tsbuildinfo
+ssh-host
