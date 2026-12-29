@@ -1,0 +1,33 @@
+[Unit]
+Description=AgenMobi Web device console
+After=network.target agenmobi-adb.service
+Wants=agenmobi-adb.service
+
+[Service]
+Type=simple
+User=agenmobi
+Group=agenmobi
+WorkingDirectory=/opt/agenmobi
+Environment=HOME=/var/lib/agenmobi
+Environment=AGENMOBI_DATA=/var/lib/agenmobi/state
+Environment=AGENMOBI_ADB=/opt/agenmobi/bin/adb
+Environment=AGENMOBI_LAN=1
+EnvironmentFile=-/etc/agenmobi/web.env
+ExecStart=/opt/agenmobi/bin/node /opt/agenmobi/server.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/agenmobi
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

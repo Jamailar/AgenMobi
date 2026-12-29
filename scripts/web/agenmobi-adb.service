@@ -1,0 +1,19 @@
+[Unit]
+Description=Local ADB server for AgenMobi
+After=systemd-udevd.service
+
+[Service]
+User=agenmobi
+Group=agenmobi
+Environment=HOME=/var/lib/agenmobi
+ExecStart=/opt/agenmobi/bin/adb server nodaemon
+ExecStartPost=/bin/sleep 1
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/agenmobi
+CapabilityBoundingSet=

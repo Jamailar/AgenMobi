@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+option="${1:---code}"
+case "$option" in
+  --code|--ticket|--status) ;;
+  *) exit 2 ;;
+esac
+if [ "$(id -u)" -eq 0 ]; then
+  set -- runuser -u agenmobi --
+else
+  set -- sudo -n -H -u agenmobi
+fi
+exec "$@" env AGENMOBI_DATA=/var/lib/agenmobi/state /opt/agenmobi/bin/node /opt/agenmobi/server.mjs "$option"
