@@ -19,7 +19,7 @@ for (const line of sources.trim().split('\n')) {
 await mkdir(releases, { recursive: true });
 const file = join(releases, 'AgenMobi-' + version + '-media-sources.tar.gz');
 const bsd = (await run('tar', ['--version'])).stdout.includes('bsdtar');
-const owner = bsd ? ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'] :
+const owner = bsd ? ['--no-xattrs', '--no-acls', '--no-fflags', '--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'] :
   ['--owner=0', '--group=0', '--numeric-owner'];
 await run('tar', [...owner, '-czf', file, ...files], { cwd: root, env: { ...process.env, COPYFILE_DISABLE: '1' } });
 console.log('Media sources:', file);

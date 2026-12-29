@@ -42,7 +42,7 @@ try {
     if (asset.endsWith('.sh') || asset === 'agenmobi-code') await chmod(join(directory, asset), 0o755);
   }
   const bsd = (await exec('tar', ['--version'])).stdout.includes('bsdtar');
-  const owner = bsd ? ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'] :
+  const owner = bsd ? ['--no-xattrs', '--no-acls', '--no-fflags', '--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'] :
     ['--owner=0', '--group=0', '--numeric-owner'];
   const output = join(staging, 'package.tar.gz');
   await exec('tar', [...owner, '-czf', output, '-C', staging, 'agenmobi'], {
