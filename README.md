@@ -1,130 +1,191 @@
-<div align="center">
-
 # AgenMobi
 
-**Multi-Device Real-Phone Console & AI Workflow Desktop App for macOS**
+**English** · [简体中文](README.zh-CN.md)　|　[Download](../../releases/latest) · [Quick start](#quick-start) · [Remote access](#remote-access) · [Connect an agent](#connect-an-agent) · [Guides](#guides)
 
-**English** · [简体中文](README.zh-CN.md)
+**Connect phones to one computer. Control them from the desktop, a browser, or an AI agent.** Watch live screens side by side, open one phone for touch and keyboard input, or select a group to synchronize actions.
 
-</div>
+![Four Android screens in AgenMobi Web with connection latency in the top bar](docs/images/devices-en.png)
 
-AgenMobi unifies **live device-wall previews, single-device touch & keyboard control, synchronized group control, batch maintenance, account & SIM management, built-in AI workflows, and local MCP / HTTP / A2A 1.0 open protocols** on top of a single device-identity and control-authority coordinator. The desktop UI supports **English** and **Simplified Chinese** out of the box (auto-detected from the OS locale, with instant switching in Settings).
+These screenshots show the running app with simulated phone screens, accounts, SIMs and balances.
 
-> **License**: Open-sourced under the **MIT Non-Commercial License** for personal learning, research, education, and non-commercial use only. See [LICENSE](LICENSE) for full terms.
+## Choose a host
 
----
+| Where the phones connect | Interface | Main features |
+| --- | --- | --- |
+| macOS | Desktop app with optional Web mode | Android, iPhone, AI workflows, local MCP, independent streams and local rehearsal |
+| Windows x64 | Desktop app with optional Web mode | Android, accounts and SIMs, AI workflows, local MCP |
+| Linux x64 or ARM64 | Headless systemd service | Always-on Android host managed from a browser or via MCP |
 
-## Core Capabilities
+Desktop starts with Web mode off. Once enabled, the desktop and browser share the host’s device connections, accounts and control locks. Web and remote MCP support Android. The Mac desktop handles iPhone access and media streaming.
 
-| Module | Key Features |
+- **Device wall** — Connect with USB or wireless debugging. Preview groups, control one phone, synchronize input, transfer photos and videos, install APKs and capture screens.
+- **Table** — Find accounts, SIMs and balances by phone. Click an account on an online phone to launch its app and open that phone. If the app holds multiple accounts, check which one is signed in.
+- **Workflows** — Configure a model and reusable tasks on the desktop. Take over a phone when an agent is using it. The browser includes task history and batch progress.
+- **Latency** — The browser measures round-trip time to the host. Green means under 100 ms, amber means 100–249 ms and red starts at 250 ms. Video encoding and decoding take additional time.
+
+![Open an app on its linked device from the account table](docs/images/accounts-en.png)
+
+## Quick start
+
+Download the build for the **host connected to your phones** from [GitHub Releases](../../releases/latest). A browser on another device needs no installer. Compare the download with `SHA256SUMS.txt` from the same release.
+
+| Host | Filename ending |
 | --- | --- |
-| **Multi-Platform Device Connection** | Supports Android (wireless debugging QR code, 6-digit pairing code, IP connection, USB wired, auto-reconnect) and iPhone (AirPlay wireless mirroring + Bluetooth HID control, or native USB channel on iOS 27+). |
-| **Device Wall & Single-Device Control** | Sidebar-free Device Wall home (Card and Table views); direct mouse click/drag, wheel/trackpad scrolling, Mac keyboard typing, two-way clipboard sync, and system shortcuts. |
-| **Group Sync & Batch Actions** | Group-based leader-follower synchronized input (scales across different resolutions and safely exits if leader/member rotates); multi-select batch app launch, image push with media indexing wait, APK install, and batch screenshots. |
-| **Accounts, SIMs & SMS** | Built-in ledger with 25 platform icons, automatic Android app/carrier detection, account-linked device filters, SIM inventory, USB-paired multi-device SMS inbox, and balance queries. |
-| **Built-in AI & Workflows** | Per-device AI chat, Mac-side file & web material preprocessing (PDF/Word/HTML long-screenshot tiling/HEIC transcoding), visual flowchart workflow editor, confirmation plans, and recurring schedules. |
-| **Open Protocol Integrations** | Built-in local stdio **MCP Server**, REST-style **Local HTTP API**, and standard **A2A 1.0** Agent Card with HTTP Push callbacks so Claude, Cursor, or external agents can operate real phones. |
-| **Human-AI Safety Gate** | Equal priority for humans and AI: manual input pauses AI for ~10s; during AI execution an "AI Controlling" bar stays pinned at the top with a one-click "Take Over" button that cancels pending writes immediately. |
-| **Internationalization (i18n)** | Native **English** and **简体中文** desktop UI and system file dialogs, automatically matching your system locale on launch or switchable anytime under **Settings → General → Language**. |
+| Mac, Apple silicon / Intel | `darwin-arm64.dmg` / `darwin-x64.dmg` |
+| Windows x64 | `win32-x64-setup.exe` or portable `win32-x64.zip` |
+| Debian, Intel or AMD / ARM64 | `linux-amd64.deb` / `linux-arm64.deb` |
+| Other compatible Linux hosts | `linux-x64.tar.gz` / `linux-arm64.tar.gz`, requires systemd and udev |
 
----
+### macOS and Windows
 
-## Requirements & Quick Start
+1. On macOS, drag `AgenMobi.app` from the DMG to Applications. On Windows, run Setup and open AgenMobi from the Start menu. For portable use, extract the whole ZIP before running `AgenMobi.exe`.
+2. Enable Developer options and USB debugging on Android. Connect the phone to the host with a data cable and accept the debugging prompt on the phone. For wireless debugging, use **Connect**.
+3. Open an online phone by clicking its preview. Web mode can stay off for local desktop use.
 
-### Environment
+### Headless Linux
 
-- **OS**: macOS (Apple Silicon or Intel)
-- **Node.js**: `>= 22.12.0`
-- **Optional Dependencies** (install as needed):
-  - **iPhone Wireless Mirroring (AirPlay)**: Pre-installed UxPlay (with `-vrtp` support) and GStreamer
-  - **iPhone Native USB Channel (iOS 27+)**: `pipx install pymobiledevice3` (`>= 11.50`)
-  - **AI PDF Attachment Reading**: `pdftotext` (e.g., `brew install poppler`)
-
-### Run from Source
+Place one `.deb` in an empty directory on a Debian host with systemd and udev. On ARM64, change `amd64` to `arm64` and apt will install ADB. For a tarball, extract it, enter the `agenmobi` directory and run `sudo ./install-linux.sh` in place of the apt command. Install the distribution’s `adb` first for the ARM64 tarball.
 
 ```sh
-git clone https://github.com/Jamailar/AgenMobi.git
-cd AgenMobi
+sudo apt install ./AgenMobi-*-linux-amd64.deb
+sudo agenmobi-code --status
+sudo agenmobi-code
+```
+
+The bundle includes Node, the browser UI and the scrcpy server. The x64 build also includes ADB. Installation creates a dedicated service user and starts AgenMobi at boot. The last two commands print the entry points and certificate fingerprint, then issue a one-time login code. See the [Linux installation and recovery guide in Chinese](docs/Linux-Web.md).
+
+## Remote access
+
+**Use the LAN on the same network. Use a private Tailscale network when away.** A public HTTPS gateway is useful for approved browsers or agents that cannot join your private network.
+
+AgenMobi manages the Web switch, LAN HTTPS, sign-in, sessions and agent permissions. The host manages VPNs, SSH, DNS, firewall rules and public certificates. Turning on Web mode does not publish a public endpoint.
+
+| Host | Private HTTPS | Local admin | Same-host proxy target |
+| --- | --- | --- | --- |
+| macOS or Windows | `17875` | `127.0.0.1:17876` | `127.0.0.1:17877` |
+| Linux service | `17865` | `127.0.0.1:17866` | `127.0.0.1:17867` |
+
+### On the same LAN
+
+1. Enable **Web mode** under **Settings → Remote access** on the desktop and keep the app running. The Linux installer enables it by default.
+2. Copy the LAN URL under **Browser address** and choose **Get code**. On Linux you can also use the two `agenmobi-code` commands above.
+3. Open that HTTPS URL in a current Chrome or Edge browser on the same subnet. Verify the certificate’s SHA-256 fingerprint against the host. If you cannot verify it, use a private HTTPS hostname or the SSH tunnel below.
+4. Enter the 10-digit code. It works once and expires after five minutes.
+
+### Across networks with Tailscale
+
+1. [Install Tailscale](https://tailscale.com/kb/1017/install) on the host and the computer accessing it. Join the same tailnet and restrict access to intended clients. On the client, run `tailscale ping phone-host` with your host’s name.
+2. Enable [MagicDNS and HTTPS](https://tailscale.com/kb/1153/enabling-https) in the Tailscale admin console. Choose a non-sensitive machine name. The full hostname will appear in certificate transparency logs.
+3. Enable Web mode on the host. Check that an existing Serve configuration does not already use the HTTPS endpoint. On the host, run the following commands. **Use `17877` for desktop** in place of the Linux port.
+
+```sh
+tailscale serve status
+tailscale serve --bg http://127.0.0.1:17867
+tailscale serve status
+```
+
+4. Copy the full hostname from the [Serve](https://tailscale.com/kb/1242/tailscale-serve) output, such as `phone-host.example.ts.net`. Save it under **Settings → Remote access → Domain and sign-in** on the host. Omit the scheme, port and path. On Linux, use the local console below. A 502 is possible until you save the hostname.
+5. Generate the first registration link on the same page. Open it in your own browser and enroll a passkey. You can also set a password and authenticator code. Use the HTTPS URL from Serve within the tailnet. Leave Funnel disabled for private access.
+
+**Linux local console** — Run this on a computer with SSH access to the Linux host. Verify the SSH host key on first use. Keep the terminal open, visit the [local console](http://127.0.0.1:17866) and enter a code from `sudo agenmobi-code` on the host.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:17866:127.0.0.1:17866 phone-host
+```
+
+### With your own domain
+
+Point DNS at a reachable HTTPS gateway. Save the hostname in the local console and configure sign-in. For [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) on the same machine as the Linux service, replace the example domain below. Use `17877` on a desktop host.
+
+```caddyfile
+phones.example.com {
+    reverse_proxy 127.0.0.1:17867
+}
+```
+
+Check that the gateway can [obtain an HTTPS certificate](https://caddyserver.com/docs/automatic-https). For passkey-only access, complete HTTPS setup before opening the first registration link. Browsers and agents share one configured domain. See the [domain change and separate VPS instructions](docs/Linux-Web.md#域名和独立网关) before switching.
+
+**Expose only the protected HTTPS endpoint.** Keep ADB, local administration, the proxy backend and the workflow HTTP API private. A custom proxy must preserve Host, set X-Forwarded-Proto to HTTPS, forward WebSockets and route `/mcp`, `/oauth/` and `/.well-known/` to the same service.
+
+<details>
+<summary>See the remote access settings</summary>
+
+![Browser address, reverse proxy target and sign-in on a Linux host](docs/images/remote-en.png)
+
+</details>
+
+## Connect an agent
+
+| Where the agent runs | Settings → MCP | How to connect |
+| --- | --- | --- |
+| On the desktop host | Local | Copy the stdio configuration into a trusted client. Keep the desktop app running. Web can stay off |
+| On Linux or through an SSH tunnel | Local | In the Linux local console, copy `http://127.0.0.1:17866/mcp`. HTTP MCP requires Web mode |
+| On another computer or in the cloud | Remote | Copy a reachable HTTPS URL with a trusted certificate. Select Streamable HTTP |
+
+For Codex, replace the example domain and run the following commands.
+
+```sh
+codex mcp add agenmobi-remote --url https://phones.example.com/mcp
+codex mcp login agenmobi-remote
+```
+
+The first connection opens a browser. Check the client and callback URL, select the phones, permissions and duration, then approve. Start with `list_devices` to verify the scope. Clients that support refresh can reuse the grant. Revoke it under **Authorized agents** to stop access. Use a personal token only for clients without OAuth.
+
+![Remote MCP URL, Codex commands and an authorized agent](docs/images/mcp-en.png)
+
+<details>
+<summary>Choose phones and permissions on first connection</summary>
+
+<img src="docs/images/authorization-en.png" alt="Approving screen and app access for two sample phones" width="500">
+
+</details>
+
+Browser sessions and agent grants are separate. A standard browser session lasts seven days. Passkey sign-in on a domain offers **Trust this browser for 1 year**. Valid sessions survive service restarts. Changing security settings and approving new agents requires verification within the last 15 minutes. See [MCP tools and permissions](docs/MCP.md).
+
+## Build from source
+
+Run these commands in the source directory with Node.js 22.12 or newer and npm. The first asset download needs network access and `curl`.
+
+```sh
 npm ci
 npm run prepare:assets
 npm start
 ```
 
-- `npm run prepare:assets` downloads and verifies the SHA-256 checksum of official `scrcpy-server v3.3.3` and prepares macOS Android Platform Tools (`adb`).
-- If `adb` is already installed via Android Studio or Homebrew, AgenMobi reuses the local `adb` first at runtime to prevent competing ADB server restarts; you can also override the path anytime in **Settings → General → adb**.
-
-### Rehearse independent streams
-
-Open **Device Wall → Streaming → Add programs**. Choose up to four local MP4 or MOV videos and click **Rehearse all**. Each channel sends its own picture and original audio to a separate receiver on this Mac. Stop one channel or all of them. After a successful rehearsal you can replay the first 12 seconds received or play the full program under **Clips**.
-
-Use **Clips** to append and reorder videos or add UTF-8 subtitles. Rehearsal needs no phone, login or network connection. **Test output** sends the selected content to the RTMP addresses you provide. Only use test receivers you control, without credentials or stream keys.
-
-For development, run `npm run prepare:media` before the first rehearsal. The initial native build uses Xcode command line tools, Meson, Ninja, pkg-config and NASM for Intel. Run `npm run smoke:media` to test four local channels. Packaging automatically prepares the media tools.
-
-### Package the macOS App
-
-```sh
-npm run package:mac
-```
-
-This builds a native `.app` bundle and `.dmg` installer under `releases/` (including FFmpeg, ffprobe, subtitle libraries, `adb` and the macOS native Bluetooth helper `AgenMobiMacMouse.app`). Drag `AgenMobi.app` into **Applications** to use it. Local builds use an ad hoc signature. Public distribution requires Developer ID signing and Apple notarization. The third-party media components retain their own licenses. See `Contents/Resources/media` in the app bundle for notices, source URLs, checksums and build instructions.
-
----
-
-## Documentation & Guides
-
-All detailed user guides and protocol references live under `docs/` *(currently written in Chinese; bilingual UI support is built into the app)*:
-
-| Guide | Description |
+| Command | Purpose |
 | --- | --- |
-| [Device Connection Guide](docs/设备接入指南.md) | Android wireless debugging (QR code / pairing code / IP), USB connection, ADB setup, and iPhone AirPlay onboarding |
-| [Device Control & Group Sync Guide](docs/设备操控与群控指南.md) | Device Wall & Table views, mouse/keyboard/clipboard control, keyboard shortcuts, group-synchronized control, and batch actions |
-| [Accounts & SIM Management Guide](docs/账号与SIM卡管理指南.md) | 25-platform account ledger, Android app scanning, account-linked device control, SIM inventory, SMS inbox, and balance queries |
-| [AI & Workflows Guide](docs/AI与工作流指南.md) | AI model provider setup, per-device AI chat, Mac attachment preprocessing, visual workflow builder, schedules, and human takeover |
-| [Bluetooth HID & Firmware Guide](docs/蓝牙控制与固件指南.md) | Zero-hardware Mac native Bluetooth HID setup, ESP32-C3 firmware flashing, Pointer 2/3/4 protocol, and button bindings |
-| [iPhone Native USB Guide](docs/iPhone-真机接入.md) | Prerequisites, connection flow, and troubleshooting for the `pymobiledevice3`-based iOS 27+ native USB channel |
-| [MCP Integration Guide](docs/MCP.md) | stdio MCP Server setup for Claude Desktop / Claude Code / Cursor, coordinate conventions, tools, and error codes |
-| [A2A 1.0 & Local HTTP API Guide](docs/A2A接入指南.md) | Local HTTP workflow endpoints, A2A 1.0 Agent Card / Push callbacks, and standalone CLI client usage |
-| [UI Design Specification](docs/设计规范.md) | Color tokens, typography scale, component interaction patterns, and motion rules |
+| `npm run build` | Build desktop and browser interfaces |
+| `npm run build:web` / `npm run start:web` | Build or run the headless service. Development defaults to loopback. Set `AGENMOBI_LAN=1` for LAN HTTPS |
+| `npm run package:mac -- arm64` | Build an ad hoc signed app and DMG on a Mac. Use `x64` for Intel |
+| `npm run package:win` | Build the Windows x64 installer and ZIP. Requires NSIS 3 (`makensis`). Append `-- --portable-only` for just a ZIP |
+| `npm run package:linux -- x64` | Build a Linux archive on Linux or macOS. Also accepts `arm64` |
+| `bash scripts/package-deb.sh releases/AgenMobi-*-linux-x64.tar.gz` | Convert one Linux archive to a Debian package using `dpkg-deb` |
+| `npm run typecheck`, `npm test`, `npm run smoke:group` | Type checks, automated tests and group control checks |
 
----
+Packages go to `releases/` by default. Set `AGENMOBI_OUTPUT_DIR` to change the destination. Local builds use ad hoc signing on macOS and are unsigned on Windows by default. See [release signing and third-party sources](docs/Release.md) to use your own certificates.
 
-## Development & Verification Commands
+<details>
+<summary>Independent streams and local rehearsal on macOS</summary>
 
-```sh
-npm test                 # Run all unit tests (node:test)
-npm run typecheck        # Run TypeScript type checks
-npm run build            # Bundle renderer assets (esbuild)
-npm run smoke:group      # Smoke-test device coordinator and group sync
-npm run m0:mcp:smoke     # Smoke-test MCP Bridge handshake and tool protocol
-```
+Open the media page from the device wall. Add up to four MP4 or MOV programs, arrange clips and attach UTF-8 subtitles. Rehearse all channels using local receivers. Replay the first 12 seconds of each recording or open the full clip in the media list. Test streaming sends media to the specified RTMP receiver. Use only a test destination you control.
 
----
+For source builds, run `npm run prepare:media` before the first rehearsal. Install Xcode command line tools, Meson, Ninja, pkg-config and NASM for Intel. The package script prepares media tools automatically. Verify four local channels with `npm run smoke:media`.
+</details>
 
-## Repository Structure
+## Guides
 
-```text
-AgenMobi/
-├── src/
-│   ├── main/             # Electron main process (devices, mirroring, control gate, AI, HTTP/A2A, SMS)
-│   ├── mcp/              # stdio MCP Server and main-process IPC bridge
-│   ├── renderer/         # React + TypeScript desktop UI, WebCodecs decoder, and i18n dictionaries (i18n/)
-│   └── shared/           # Cross-process contracts, platform definitions, and keymaps
-├── android/sms-helper/   # Companion Android helper source for SMS & balance queries
-├── firmware/             # ESP32-C3 multi-device Bluetooth mouse/keyboard firmware (AgenMobiC3Mouse)
-├── native-bluetooth/     # macOS CoreBluetooth virtual HID helper source and build scripts
-├── scripts/              # Standalone A2A client, macOS packaging script, and smoke tests
-├── m0/                   # Minimal verification shell and asset preparation script (prepare.mjs)
-├── docs/                 # User manuals and protocol integration guides
-├── test/                 # Unit tests and redacted UI tree fixtures
-└── assets/               # Application icons and static assets
-```
+Detailed guides are currently in Simplified Chinese.
 
----
+- [Connect devices](docs/设备接入指南.md) · [Control groups](docs/设备操控与群控指南.md) · [Accounts and SIMs](docs/账号与SIM卡管理指南.md)
+- [Linux and remote access](docs/Linux-Web.md) · [MCP](docs/MCP.md) · [A2A and local HTTP](docs/A2A接入指南.md)
+- [AI workflows](docs/AI与工作流指南.md) · [iPhone](docs/iPhone-真机接入.md) · [Bluetooth and firmware](docs/蓝牙控制与固件指南.md) · [Design](docs/设计规范.md)
 
-## Third-Party Acknowledgments
+## License
 
-AgenMobi builds upon or integrates the following open-source projects (each component remains subject to its respective license):
+The [MIT Non-Commercial License](LICENSE) permits non-commercial use. Commercial use requires prior written permission from the copyright holder.
+
+<details>
+<summary>Third-party acknowledgments and licenses</summary>
 
 - [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0) — Android video encoding and touch/clipboard protocol channel
 - [Tango ADB (`@yume-chan/adb`)](https://github.com/yume-chan/ya-webadb) (MIT) — Node.js / WebCodecs ADB and scrcpy protocol implementation
@@ -135,17 +196,4 @@ AgenMobi builds upon or integrates the following open-source projects (each comp
 - [Simple Icons](https://simpleicons.org/) (CC0-1.0) — Platform brand vector icons
 - [xhoantran/iphone-use](https://github.com/xhoantran/iphone-use) (MIT) — CoreBluetooth HID report descriptor reference for `native-bluetooth` (license copy in [native-bluetooth/third_party/LICENSE](native-bluetooth/third_party/LICENSE))
 
----
-
-## License
-
-This project is licensed under the **MIT Non-Commercial License**. See [LICENSE](LICENSE) for complete terms.
-
-- **Permitted**: Free use, modification, and distribution for personal learning, technical research, education, and non-profit evaluation while retaining copyright and license notices.
-- **Prohibited**: Without prior written permission from the copyright holder, you may not use this software or derivative works for any direct or indirect commercial purpose (including selling, renting, commercial SaaS hosting, paid service integration, or commercial production operations).
-
----
-
-## Author
-
-- X (Twitter): [@JambaHailar](https://x.com/JambaHailar)
+</details>
