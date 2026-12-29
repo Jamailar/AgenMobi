@@ -35,9 +35,18 @@ test('SMS bridge authenticates the device, preserves both SIM slots, deduplicate
   const adb = join(dir, 'adb');
   await writeFile(adb, `#!/bin/sh
 if [ "$3" = shell ]; then
-  if [ "$2" = 78 ]; then echo 99000; else date +%s; fi
-elif [ "$4" != "--remove" ]; then
+  case "$4" in
+    *bridgeStatus*) [ ! -f "${dir}/status" ] || cat "${dir}/status" ;;
+    *bridgeAck*) printf '%s\\n' "$4" > "${dir}/ack" ;;
+    *) if [ "$2" = 78 ]; then echo 99000; else date +%s; fi ;;
+  esac
+elif [ "$4" = "--list" ]; then
+  [ ! -f "${dir}/reverse-$2" ] || sed 's/^/UsbFfs tcp:48763 /' "${dir}/reverse-$2"
+elif [ "$4" = "--remove" ]; then
+  rm -f "${dir}/reverse-$2"
+else
   printf '%s\\n' "$5" > "${dir}/port"
+  printf '%s\\n' "$5" > "${dir}/reverse-$2"
 fi
 `);
   await chmod(adb, 0o700);
@@ -53,6 +62,7 @@ fi
   t.after(() => bridge.stop());
   const key = randomBytes(32);
   await bridge.pair(device, key.toString('base64url'));
+  await bridge.sync(device);
   const port = Number((await readFile(join(dir, 'port'), 'utf8')).trim().split(':')[1]);
 
   const first = { kind: 'sms', id: randomUUID(), body: 'AgenMobi 测试验证码：618201', receivedAt: Date.now(), slot: 1 };
@@ -72,6 +82,28 @@ fi
   bridge.copy(device.id, second.id);
   assert.deepEqual(clipboard, ['618201', '618202']);
   assert.equal(JSON.stringify(store.data).includes('618201'), false);
+
+  // ADB still reports the same USB device after a reverse mapping silently disappears.
+  await rm(join(dir, 'reverse-77'));
+  await bridge.sync(device);
+  assert.equal(bridge.state(device.id).connected, false);
+  assert.equal((await readFile(join(dir, 'reverse-77'), 'utf8')).trim(), `tcp:${port}`);
+  assert.equal(await deliver(port, key, { kind: 'ping' }), 1);
+  await writeFile(join(dir, 'status'), 'Result: Bundle[{receiveSms=false, sendSms=false, paired=true, reachable=true}]');
+  await bridge.sync(device);
+  assert.equal(bridge.state(device.id).receiveSms, false);
+  assert.equal(bridge.state(device.id).sendSms, false);
+  assert.equal(bridge.state(device.id).connected, false);
+  const queued = { ...first, id: randomUUID(), receivedAt: Date.now() };
+  await writeFile(join(dir, 'status'), 'Result: Bundle[{receiveSms=true, sendSms=true, paired=true, reachable=false, '
+    + `usbPing=${frame(key, { kind: 'ping' }).toString('base64url')}, `
+    + `usbFrames=${queued.receivedAt}:${queued.id}.${frame(key, queued).toString('base64url')}}]`);
+  await bridge.sync(device);
+  assert.equal(bridge.state(device.id).connected, true);
+  assert.equal(bridge.list(device.id)[0].id, queued.id);
+  assert.match(await readFile(join(dir, 'ack'), 'utf8'), new RegExp(queued.id));
+  await rm(join(dir, 'status'));
+
   await bridge.unpair(device.id);
   assert.equal(bridge.state(device.id), null);
   assert.deepEqual(bridge.list(device.id), []);

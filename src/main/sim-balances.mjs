@@ -1,4 +1,5 @@
 import { shellAdb } from './adb.mjs';
+import { readCarrierAppBalance } from './carrier-app-balance.mjs';
 import { fault } from '../shared/contracts.mjs';
 
 const REPLY_WAIT_MS = 90_000;
@@ -56,8 +57,26 @@ export function activeSubscription(dump, slot) {
   return ids.length === 1 ? ids[0][1] : undefined;
 }
 
-export function createSimBalances({ store, getAdbPath, changed }) {
+export function balanceView(device, stored = {}, queries = new Map()) {
+  return Object.fromEntries((device.sims ?? []).flatMap(sim => {
+    const number = phoneNumber(sim.number);
+    if (!number) return [];
+    const operator = carrierOf(sim);
+    const value = stored[number];
+    const query = queries.get(number);
+    return [[sim.slot, {
+      ...(value && value.sender === operator?.sender ? {
+        amountFen: value.amountFen, receivedAt: value.receivedAt, balanceType: value.balanceType,
+      } : {}),
+      ...(query && query.sender === operator?.sender ? { status: query.status, error: query.error } : {}),
+      ...(operator ? { destination: operator.sender, command: operator.command } : {}),
+    }]];
+  }));
+}
+
+export function createSimBalances({ store, getAdbPath, changed, ocrPath, readApp = readCarrierAppBalance }) {
   const queries = new Map();
+  const inFlight = new Set();
 
   const expiry = setInterval(() => {
     const now = Date.now();
@@ -78,34 +97,54 @@ export function createSimBalances({ store, getAdbPath, changed }) {
   }, 4_000);
   expiry.unref();
 
-  function view(device) {
-    const stored = store.read().simBalances ?? {};
-    return Object.fromEntries((device.sims ?? []).flatMap(sim => {
-      const number = phoneNumber(sim.number);
-      if (!number) return [];
-      const operator = carrierOf(sim);
-      const value = stored[number];
-      const query = queries.get(number);
-      return [[sim.slot, {
-        ...(value && value.sender === operator?.sender ? { amountFen: value.amountFen, receivedAt: value.receivedAt } : {}),
-        ...(query && query.sender === operator?.sender ? { status: query.status, error: query.error } : {}),
-        ...(operator ? { destination: operator.sender, command: operator.command } : {}),
-      }]];
-    }));
-  }
+  const view = device => balanceView(device, store.read().simBalances, queries);
 
-  async function send(device, slot, { transportId, assertCurrent }) {
+  async function queryBalance(device, slot, { transportId, assertCurrent }) {
     const adbPath = getAdbPath();
     if (device.platform !== 'android' || !transportId || !adbPath) {
       throw fault('DEVICE_OFFLINE', '请连接已登记的安卓手机');
     }
-    const sim = device.record.sims?.find(item => item.slot === slot);
+    const record = data => data.devices.find(item => item.id === device.id);
+    const slotSim = data => record(data)?.sims?.find(item => item.slot === slot);
+    const sim = slotSim(store.read());
     const number = phoneNumber(sim?.number);
     const operator = carrierOf(sim);
     if (!number || !operator) throw fault('INVALID_ARGUMENT', '这个卡槽需要登记手机号和支持的运营商');
-    if (!device.record.smsPairing) throw fault('UNAVAILABLE', '请先配对短信助手');
+    const eligibleSim = data => {
+      const current = slotSim(data);
+      return carrierOf(current)?.sender === operator.sender ? current : null;
+    };
+    const check = () => {
+      assertCurrent();
+      if (phoneNumber(eligibleSim(store.read())?.number) !== number) {
+        throw fault('INVALID_ARGUMENT', 'SIM 卡资料已变化，请重新查询');
+      }
+    };
     const previous = queries.get(number);
-    if (previous?.status === 'sending' || previous?.status === 'waiting') return;
+    if (inFlight.has(number) || previous?.status === 'sending' || previous?.status === 'waiting') return 'pending';
+    inFlight.add(number);
+    try {
+      check();
+      const knownNumbers = store.read().devices.flatMap(item => (item.sims ?? []).map(sim => phoneNumber(sim.number))).filter(Boolean);
+      const app = await readApp({ adbPath, transportId, carrier: operator.sender, number, knownNumbers,
+        assertCurrent: check, ocrPath }).catch(() => null);
+      check();
+      if (app) {
+        await saveBalance(number, { ...app, sender: operator.sender, source: 'carrier-app', receivedAt: Date.now() }, eligibleSim);
+        check();
+        queries.delete(number);
+        changed();
+        return 'app';
+      }
+      if (!record(store.read())?.smsPairing) throw fault('UNAVAILABLE', '营业厅未查到余额，请配对短信助手后重试');
+      await sendSms(device, slot, { adbPath, transportId, check, number, operator });
+      return 'sms';
+    } finally {
+      inFlight.delete(number);
+    }
+  }
+
+  async function sendSms(device, slot, { adbPath, transportId, check, number, operator }) {
     const adb = { adbPath, transportId };
     const subscriptions = await shellAdb({ ...adb, args: ['dumpsys', 'isub'], timeoutMs: 4_000, maxBytes: 128 * 1024 });
     const subscription = activeSubscription(subscriptions, slot);
@@ -115,10 +154,7 @@ export function createSimBalances({ store, getAdbPath, changed }) {
       timeoutMs: 2_000, maxBytes: 128 }).catch(() => '');
     const localStart = Math.round((clockRequestedAt + Date.now()) / 2);
     const phoneStart = /^\d{13}$/.test(phoneClock) ? Number(phoneClock) : null;
-    assertCurrent();
-    if (phoneNumber(device.record.sims?.find(item => item.slot === slot)?.number) !== number) {
-      throw fault('INVALID_ARGUMENT', 'SIM 卡资料已变化，请重新查询');
-    }
+    check();
     const query = { device, epoch: device.epoch, number, slot, subscription, sender: operator.sender,
       localStart, phoneStart, deadline: Date.now() + REPLY_WAIT_MS, status: 'sending' };
     queries.set(number, query);
@@ -149,9 +185,12 @@ export function createSimBalances({ store, getAdbPath, changed }) {
     const { device, epoch, number, slot, sender, phoneStart, localStart } = query;
     const adbPath = getAdbPath();
     const transportId = device.row?.transportId;
-    const current = () => queries.get(number) === query && ['waiting', 'no_reply'].includes(query.status)
-      && device.epoch === epoch && device.row?.transportId === transportId
-      && phoneNumber(device.record.sims?.find(sim => sim.slot === slot)?.number) === number;
+    const current = () => {
+      const sim = store.read().devices.find(record => record.id === device.id)?.sims?.find(sim => sim.slot === slot);
+      return queries.get(number) === query && ['waiting', 'no_reply'].includes(query.status)
+        && device.epoch === epoch && device.row?.transportId === transportId
+        && phoneNumber(sim?.number) === number && carrierOf(sim)?.sender === sender;
+    };
     if (!adbPath || !transportId || !current()) return;
     const options = { adbPath, transportId, timeoutMs: 10_000 };
     const subscriptions = await shellAdb({ ...options, args: ['dumpsys', 'isub'], maxBytes: 128 * 1024 });
@@ -169,6 +208,18 @@ export function createSimBalances({ store, getAdbPath, changed }) {
     }
   }
 
+  async function saveBalance(number, value, resolveSim) {
+    let saved = false;
+    await store.update(draft => {
+      if (phoneNumber(resolveSim(draft)?.number) !== number) return;
+      draft.simBalances ??= {};
+      if (draft.simBalances[number]?.receivedAt >= value.receivedAt) return;
+      draft.simBalances[number] = value;
+      saved = true;
+    });
+    return saved;
+  }
+
   async function receive(deviceId, message) {
     if (!operators.some(operator => operator.sender === message.sender?.trim())) return;
     const amountFen = parseAvailableBalance(message.body);
@@ -178,16 +229,9 @@ export function createSimBalances({ store, getAdbPath, changed }) {
     if (!sim) return;
     const number = phoneNumber(sim.number);
     const sender = message.sender.trim();
-    let saved = false;
-    await store.update(draft => {
+    const saved = await saveBalance(number, { sender, amountFen, receivedAt: message.receivedAt }, draft => {
       const current = draft.devices.find(device => device.id === deviceId);
-      const entry = current && resolvedSim(current, message);
-      if (phoneNumber(entry?.number) !== number) return;
-      draft.simBalances ??= {};
-      const previous = draft.simBalances[number];
-      if (previous?.receivedAt >= message.receivedAt) return;
-      draft.simBalances[number] = { sender, amountFen, receivedAt: message.receivedAt };
-      saved = true;
+      return current && resolvedSim(current, message);
     });
     if (!saved) return;
     const query = queries.get(number);
@@ -195,5 +239,5 @@ export function createSimBalances({ store, getAdbPath, changed }) {
     changed();
   }
 
-  return { view, send, receive, stop: () => clearInterval(expiry) };
+  return { view, queryBalance, receive, stop: () => clearInterval(expiry) };
 }

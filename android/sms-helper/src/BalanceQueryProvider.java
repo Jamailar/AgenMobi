@@ -35,6 +35,17 @@ public final class BalanceQueryProvider extends ContentProvider {
 
     @Override public Bundle call(String method, String carrier, Bundle extras) {
         if (Binder.getCallingUid() != SHELL_UID) throw new SecurityException("ADB shell only");
+        if ("bridgeStatus".equals(method)) {
+            long identity = Binder.clearCallingIdentity();
+            try { return bridgeStatus(getContext()); }
+            finally { Binder.restoreCallingIdentity(identity); }
+        }
+        if ("bridgeAck".equals(method)) {
+            long identity = Binder.clearCallingIdentity();
+            try { Bridge.acknowledge(getContext(), carrier); }
+            finally { Binder.restoreCallingIdentity(identity); }
+            return new Bundle();
+        }
         if (!"queryBalance".equals(method) || extras == null
             || (!"10001".equals(carrier) && !"10010".equals(carrier) && !"10086".equals(carrier))) {
             return result(INVALID);
@@ -49,6 +60,21 @@ public final class BalanceQueryProvider extends ContentProvider {
         long identity = Binder.clearCallingIdentity();
         try { return send(context, carrier, subscription); }
         finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    private static Bundle bridgeStatus(Context context) {
+        Bundle status = new Bundle();
+        status.putBoolean("receiveSms", context.checkSelfPermission(Manifest.permission.RECEIVE_SMS)
+            == PackageManager.PERMISSION_GRANTED);
+        status.putBoolean("sendSms", context.checkSelfPermission(Manifest.permission.SEND_SMS)
+            == PackageManager.PERMISSION_GRANTED);
+        String key = Bridge.settings(context).getString("key", null);
+        int reply = Bridge.ping(context, key);
+        status.putBoolean("paired", key != null);
+        status.putBoolean("reachable", reply == 1);
+        status.putBoolean("keyRejected", reply == 0);
+        if (reply == -1) Bridge.offerFrames(context, key, status);
+        return status;
     }
 
     private static Bundle send(Context context, String carrier, int subscription) {

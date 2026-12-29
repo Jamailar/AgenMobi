@@ -103,7 +103,12 @@ export function SmsSheet({ onClose }: { onClose: () => void }) {
             <div>
               <h3>{title}</h3>
               <p className="hint">{focusedDevice
-                ? [activeFilter?.slot !== undefined && focusedDevice.name, focusedDevice.sms?.connected ? t('sms.usbConnected') : t('sms.waitingPhone')].filter(Boolean).join(' · ')
+                ? [activeFilter?.slot !== undefined && focusedDevice.name,
+                  focusedDevice.sms?.receiveSms === false ? t('sms.receivePermission')
+                    : focusedDevice.sms?.keyRejected ? t('sms.keyRejected')
+                    : focusedDevice.sms?.connected ? t('sms.usbConnected') : t('sms.waitingPhone'),
+                  focusedDevice.sms?.sendSms === false && t('sms.sendPermission'),
+                ].filter(Boolean).join(' · ')
                 : t('sms.headerMeta', { count: online })}</p>
             </div>
             {focusedDevice && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDisconnecting(true)}>{t('sms.unpair')}</Button>}

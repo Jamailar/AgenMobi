@@ -10,7 +10,7 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
   const { state } = useApp();
   const toast = useToast();
   const choices = state.devices.flatMap(device => {
-    if (device.platform !== 'android' || device.status !== 'online' || !device.sms) return [];
+    if (device.platform !== 'android' || device.status !== 'online') return [];
     return (device.sims ?? []).flatMap(sim => {
       const balance = device.simBalances?.[sim.slot];
       return balance?.destination ? [{ id: `${device.id}:${sim.slot}`, device, sim }] : [];
@@ -26,7 +26,7 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
     setStarting(true);
     setErrors([]);
     try {
-      const results: { deviceId: string; slot: number; error?: string }[] =
+      const results: { deviceId: string; slot: number; source?: 'app' | 'sms' | 'pending'; error?: string }[] =
         await window.agenmobi.invoke('querySimBalances', {
           targets: targets.map(({ device, sim }) => ({ deviceId: device.id, slot: sim.slot })),
         });
@@ -35,8 +35,11 @@ export function BalanceQuerySheet({ onClose }: { onClose: () => void }) {
         return `${target?.sim.number ?? t('common.slot', { slot: result.slot })} · ${result.error}`;
       });
       if (failures.length) setErrors(failures);
-      const started = results.length - failures.length;
-      if (started) toast.success(t('balance.startedToast', { count: started }), t('balance.startedDetail'));
+      const updated = results.filter(result => result.source === 'app').length;
+      const started = results.length - failures.length - updated;
+      if (updated) toast.success(t('balance.appUpdated', { count: updated }),
+        started ? t('balance.startedToast', { count: started }) : undefined);
+      else if (started) toast.success(t('balance.startedToast', { count: started }), t('balance.startedDetail'));
       if (!failures.length) onClose();
     } catch (error) {
       toast.error(error);

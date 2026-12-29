@@ -3,6 +3,7 @@ package app.agenmobi.sms;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.provider.Telephony;
 import android.telephony.SmsMessage;
 import android.telephony.SubscriptionManager;
@@ -36,9 +37,10 @@ public final class SmsReceiver extends BroadcastReceiver {
             return;
         }
         PendingResult pending = goAsync();
+        Context app = context.getApplicationContext();
         new Thread(() -> {
             try {
-                if (!Bridge.send(key, event)) Bridge.send(key, event);
+                Bridge.forward(app, key, event);
             } finally {
                 pending.finish();
             }
@@ -50,6 +52,11 @@ public final class SmsReceiver extends BroadcastReceiver {
         int legacy = intent.getIntExtra("slot", -1);
         if (slot >= 0 && legacy >= 0 && slot != legacy) return -1;
         int reported = slot >= 0 ? slot : legacy;
+        if (reported < 0 && Build.VERSION.SDK_INT >= 29) {
+            int subscription = intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX,
+                intent.getIntExtra("subscription", SubscriptionManager.INVALID_SUBSCRIPTION_ID));
+            if (subscription >= 0) reported = SubscriptionManager.getSlotIndex(subscription);
+        }
         return reported >= 0 && reported <= 3 ? reported : -1;
     }
 }
