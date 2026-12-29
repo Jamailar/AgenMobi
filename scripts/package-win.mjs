@@ -3,6 +3,7 @@ import { access, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs
 import { once } from 'node:events';
 import { finished } from 'node:stream/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { packager } from '@electron/packager';
 import { Zip, ZipDeflate } from 'fflate';
 import { PNG } from 'pngjs';
@@ -76,6 +77,8 @@ const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'
 await mkdir(releases, { recursive: true });
 const icon = await iconFile();
 const [directory] = await packager({
+  // Packager empties its own scratch directory before each build.
+  tmpdir: join(tmpdir(), 'agenmobi-win32-x64'),
   dir: root, out: join(releases, version), name: 'AgenMobi', platform: 'win32', arch: 'x64',
   asar: false, prune: true, overwrite: true, ignore: desktopIgnore, icon,
   win32metadata: { ProductName: 'AgenMobi', FileDescription: 'AgenMobi' },

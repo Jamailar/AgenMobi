@@ -4,6 +4,7 @@ import { desktopIgnore } from './desktop-files.mjs';
 import { execFile as execFileCallback } from 'node:child_process';
 import { chmod, copyFile, mkdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { prepareMedia } from './prepare-media.mjs';
 import { packager } from '@electron/packager';
@@ -43,6 +44,8 @@ await mkdir(releases, { recursive: true });
 
 // The external Node MCP entry point must remain an ordinary file, so asar stays off.
 const apps = await packager({
+  // Packager empties its own scratch directory before each build.
+  tmpdir: join(tmpdir(), 'agenmobi-darwin-' + arch),
   dir: root,
   out: join(releases, packageJson.version),
   name: 'AgenMobi',
