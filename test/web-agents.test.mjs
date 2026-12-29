@@ -542,3 +542,36 @@ test('ranged PUT rolls back a torn part and returns the final digest after a los
   assert.equal(sent.kind, 'pictures');
   await denied(client, 'prepare_media_upload', original);
 });
+
+test('Codex uploader and the real MCP server recover a lost response without sending the same segment twice', async t => {
+  const { sendMedia } = await import('../scripts/mcp/send-media.mjs');
+  const { writeFile } = await import('node:fs/promises');
+  const ctx = await start(t);
+  await ctx.connect();
+  const credentials = await (await issue(ctx, mediaPolicy)).json();
+  const { client } = await agentClient(t, ctx, credentials.token);
+  const path = join(ctx.root, 'private.png');
+  const size = 4 * 1024 * 1024;
+  await writeFile(path, Buffer.concat([png, Buffer.alloc(size)]));
+  const parts = [];
+  const original = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const res = await original(url, options);
+    if (url === ctx.serverUrl + '/media') {
+      parts.push(options.headers['content-range']);
+      if (parts.length === 1) {
+        assert.equal(res.status, 200);
+        await res.body.cancel();
+        throw new Error('Lost first acknowledgement');
+      }
+    }
+    return res;
+  });
+  const mcp = { endpoint: ctx.serverUrl + '/media', tools: { send_media: {}, prepare_media_upload: {}, get_job: {} },
+    call: (name, args) => value(client, name, args || {}) };
+  const staged = await sendMedia(mcp, deviceId, [path], { stage: true });
+  assert.equal(staged.uploads.length, 1);
+  const total = size + png.length;
+  assert.deepEqual(parts, ['bytes 0-' + (size - 1) + '/' + total, 'bytes ' + size + '-' + (total - 1) + '/' + total]);
+  assert.equal((await value(client, 'send_media', staged)).count, 1);
+});
