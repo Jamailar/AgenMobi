@@ -1,6 +1,6 @@
 {
   "name": "agenmobi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Local and remote device console for Android, with desktop workflows, Web access and MCP",
   "license": "SEE LICENSE IN LICENSE",
