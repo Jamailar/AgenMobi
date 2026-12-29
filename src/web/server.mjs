@@ -99,7 +99,7 @@ export async function serve({ manager, webRoot, codes, tls, desktop = false, por
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    const machine = req.url === '/mcp' || req.url.startsWith('/.well-known/') || req.url.startsWith('/oauth/');
+    const machine = req.url === '/mcp' || req.url === '/mcp/media' || req.url.startsWith('/.well-known/') || req.url.startsWith('/oauth/');
     const origin = listeners && browserOrigin(req, kind, listeners.config(), !machine && req.method !== 'GET');
     if (!origin) return respond(403);
     if (kind === 'domain') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
@@ -107,6 +107,7 @@ export async function serve({ manager, webRoot, codes, tls, desktop = false, por
       // A desktop's local MCP uses stdio. The HTTP listener on its loopback
       // address exists solely to open the browser from the desktop app.
       if ((desktop && kind === 'local') || !listeners.config().enabled || !manager.agent) return respond(404);
+      if (req.url === '/mcp/media') return remote.upload(req, origin, respond);
       return req.url === '/mcp' ? remote.mcp(req, res, origin, respond) : remote.oauth.handle(req, res, origin, respond);
     }
     if (req.method === 'GET' && assets.has(req.url)) {

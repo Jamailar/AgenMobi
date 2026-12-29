@@ -5,7 +5,7 @@ import { api } from './bridge';
 
 type Phone = { id: string; name: string; model: string; status: string };
 type Level = 'devices' | 'screen' | 'control';
-type Policy = { deviceIds: string[]; level: Level; accounts: boolean; edit: boolean; days: number };
+type Policy = { deviceIds: string[]; level: Level; accounts: boolean; edit: boolean; media: boolean; days: number };
 type Grant = Omit<Policy, 'days'> & {
   id: string; name: string; origin: string; oauth: boolean; expires: number; lastUsed?: number;
 };
@@ -17,7 +17,7 @@ export type AccessSettings = {
   devices: Phone[]; grants: Grant[]; events: Event[];
 };
 type Pending = { devices: Phone[]; name: string; redirect: string; clientId: string };
-const initial: Policy = { deviceIds: [], level: 'devices', accounts: false, edit: false, days: 90 };
+const initial: Policy = { deviceIds: [], level: 'devices', accounts: false, edit: false, media: false, days: 90 };
 const levels = ['devices', 'screen', 'control'] as const;
 const date = (ms: number) => new Date(ms).toLocaleString();
 
@@ -37,7 +37,7 @@ function Permissions({ devices, value, onChange }: { devices: Phone[]; value: Po
       </div>
     </fieldset>
     <div className="web-fields">
-      <label>{t('web.permission')}<select aria-label={t('web.permission')} value={level} onChange={e => onChange({ ...value, level: e.target.value as Level })}>
+      <label>{t('web.permission')}<select aria-label={t('web.permission')} value={level} onChange={e => onChange({ ...value, level: e.target.value as Level, media: e.target.value === 'control' && value.media })}>
         {levels.map(level => <option key={level} value={level}>{t(('web.' + level) as 'web.devices' | 'web.screen' | 'web.control')}</option>)}
       </select></label>
       <label>{t('web.duration')}<select aria-label={t('web.duration')} value={days} onChange={e => onChange({ ...value, days: Number(e.target.value) })}>
@@ -45,6 +45,8 @@ function Permissions({ devices, value, onChange }: { devices: Phone[]; value: Po
       </select></label>
     </div>
     {level !== 'devices' && <p className="muted">{t(level === 'screen' ? 'web.screenHint' : 'web.controlHint')}</p>}
+    {level === 'control' && <label className="web-check"><input type="checkbox" checked={value.media}
+      onChange={e => onChange({ ...value, media: e.target.checked })} />{t('web.mediaScope')}</label>}
     <label className="web-check"><input type="checkbox" checked={accounts}
       onChange={e => onChange({ ...value, accounts: e.target.checked, edit: e.target.checked && value.edit })} />{t('web.accountScope')}</label>
     {accounts && <label className="web-check"><input type="checkbox" checked={value.edit}
@@ -151,6 +153,8 @@ export function Address({ value, options, label, onChange, disabled, suffix = ''
 }
 
 function actionText(action: string) {
+  if (action === 'media_enabled') return t('web.mediaEnabled');
+  if (action === 'media_disabled') return t('web.mediaDisabled');
   if (action === 'expired') return t('web.expiredGrant');
   if (action === 'authorized' || action === 'issued' || action === 'reused' || action === 'revoked') {
     return t(('web.' + action) as 'web.authorized' | 'web.issued' | 'web.reused' | 'web.revoked');
@@ -171,6 +175,11 @@ export function Agents({ data, reload, remote }: { data: AccessSettings; reload(
   const serverName = remote ? 'agenmobi-remote' : 'agenmobi';
   const command = 'codex mcp add ' + serverName + ' --url ' + url;
   const device = (id: string) => devices.find(d => d.id === id)?.name ?? id;
+  async function setMedia(grant: Grant, enabled: boolean) {
+    if (!window.confirm(t(enabled ? 'web.allowMedia' : 'web.stopMedia', { name: grant.name }))) return;
+    try { await api('agents/media', { id: grant.id, enabled }); reload(); }
+    catch (error) { toast.error(error); }
+  }
   async function revoke(grant: Grant) {
     if (!window.confirm(t('web.revokeConfirm', { name: grant.name }))) return;
     try { await api('agents/revoke', { id: grant.id }); reload(); }
@@ -199,6 +208,8 @@ export function Agents({ data, reload, remote }: { data: AccessSettings; reload(
           <strong><bdi>{grant.name}</bdi> · {grant.oauth ? 'OAuth' : 'Bearer'}</strong>
           <p>{grant.deviceIds.map(device).join(' · ')}</p>
           <p>{t(('web.' + grant.level) as 'web.devices' | 'web.screen' | 'web.control')}{grant.accounts && ' · ' + t('web.accountScope')}</p>
+          {grant.level === 'control' && <label className="web-check"><input type="checkbox" checked={!!grant.media}
+            onChange={e => void setMedia(grant, e.target.checked)} />{t('web.mediaScope')}</label>}
           {grant.edit && <p>{t('web.editScope')}</p>}
           <p className="muted">{grant.origin}</p>
           <p className="muted">{grant.lastUsed ? t('web.lastUsed', { date: date(grant.lastUsed) }) : t('web.unused')}

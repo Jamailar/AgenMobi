@@ -197,33 +197,52 @@ export function createJobs({ store, adbPath, withDevice, onChange = () => {} }) 
       await patchItem(job.id, deviceId, index, current => {
         current.remotePath = finalPath; current.temporaryPath = temporaryPath; current.phase = 'transfer';
       });
+      let writing = false;
       try {
+        device.assertCurrent?.();
+        const digest = isolated ? await sha256(source) : undefined;
+        const phoneHash = async path => {
+          device.assertCurrent?.();
+          const output = await shellAdb({ ...adb, args: ['sha256sum', path], timeoutMs: 120_000 });
+          return output.match(/^[0-9a-f]{64}(?=\s|$)/i)?.[0]?.toLowerCase();
+        };
         device.assertCurrent?.();
         let alreadyTransferred = false;
         if (video || isolated) {
           const existingSize = await shellAdb({ ...adb, args: ['stat', '-c', '%s', finalPath] }).catch(() => '');
           if (Number(existingSize.trim()) === sourceInfo.size && sourceInfo.size > 0) {
-            const remoteHash = await shellAdb({ ...adb, args: ['sha256sum', finalPath] }).catch(() => '');
-            alreadyTransferred = remoteHash.match(/^[0-9a-f]{64}/i)?.[0]?.toLowerCase() === await sha256(source);
+            alreadyTransferred = await phoneHash(finalPath) === (digest ?? await sha256(source));
           }
         }
         if (!alreadyTransferred) {
+          device.assertCurrent?.();
+          writing = true;
           await runAdb(adbPath, ['-t', String(device.transportId), 'push', source, temporaryPath],
-            { timeoutMs: 120_000, signal: device.signal });
+            { timeoutMs: Math.max(120_000, Math.ceil(sourceInfo.size / 1024 ** 2) * 1000), signal: device.signal });
           device.assertCurrent?.();
           const remoteSize = await shellAdb({ ...adb, args: ['stat', '-c', '%s', temporaryPath] });
           if (Number(remoteSize.trim()) !== sourceInfo.size) throw jobError('Transferred file size did not match', 'SIZE_MISMATCH');
-          // Pictures get unique copies; a video keeps one path for this run and its retries.
+          if (isolated && await phoneHash(temporaryPath) !== digest) {
+            throw jobError('Transferred file hash did not match', 'HASH_MISMATCH');
+          }
           device.assertCurrent?.();
           await shellAdb({ ...adb, args: ['mv', temporaryPath, finalPath] });
+          writing = false;
         }
         await patchItem(job.id, deviceId, index, current => {
           current.phase = 'index'; delete current.temporaryPath;
+          if (digest) { current.sha256 = digest; current.bytes = sourceInfo.size; }
         });
       } catch (error) {
+        if (writing && isolated && !device.signal?.aborted) {
+          try {
+            device.assertCurrent?.();
+            await shellAdb({ ...adb, args: ['rm', '-f', temporaryPath] });
+          } catch { /* A disconnect or takeover also ends cleanup rights. */ }
+        }
         await patchItem(job.id, deviceId, index, current => {
-          current.status = video ? 'failed' : 'unknown';
-          current.error = errorInfo(error, 'RESULT_UNKNOWN'); current.retryable = video;
+          current.status = video || isolated ? 'failed' : 'unknown';
+          current.error = errorInfo(error, 'RESULT_UNKNOWN'); current.retryable = video || isolated;
         });
         return;
       }
@@ -452,7 +471,7 @@ export function createJobs({ store, adbPath, withDevice, onChange = () => {} }) 
     });
   }
 
-  async function run({ kind, deviceIds, files, directory, packageName, transferKey } = {}, deviceGate) {
+  async function run({ kind, deviceIds, files, directory, packageName, transferKey, grantId, mediaIds } = {}, deviceGate) {
     if (!KINDS.has(kind)) throw jobError('Unknown maintenance operation');
     if (!Array.isArray(deviceIds) || !deviceIds.length || deviceIds.some(id => typeof id !== 'string' || !id)) {
       throw jobError('Select at least one device');
@@ -475,6 +494,10 @@ export function createJobs({ store, adbPath, withDevice, onChange = () => {} }) 
       deviceId, status: 'queued', ...(['pictures', 'videos'].includes(kind) ? { items: files.map(file => ({ label: safeName(file), status: 'queued', phase: 'transfer' })) } : {}),
     })) };
     if (deviceGate) job.origin = 'mcp';
+    if (deviceGate && grantId) {
+      job.grantId = grantId;
+      job.mediaIds = mediaIds;
+    }
     if (kind === 'pictures' || kind === 'videos' || kind === 'install') job.files = [...files];
     if (transferKey) job.transferKey = transferKey.toLowerCase();
     if (kind === 'screenshot') job.directory = directory;
@@ -520,20 +543,29 @@ export function createJobs({ store, adbPath, withDevice, onChange = () => {} }) 
     });
   }
 
-  function getMcpJob(jobId, deviceId) {
+  function getMcpJob(jobId, deviceId, grantId) {
     const job = readJob(jobId);
-    const target = job?.origin === 'mcp' && job.targets.find(entry => entry.deviceId === deviceId);
-    if (!target) throw jobError('找不到这台设备的 MCP 传图任务', 'NOT_FOUND');
+    const target = job?.origin === 'mcp' && job.grantId === grantId && job.targets.find(entry => entry.deviceId === deviceId);
+    if (!target) throw jobError('找不到本次授权在该设备上的媒体传输任务', 'NOT_FOUND');
     return {
       jobId, deviceId, status: target.status,
       items: target.items.map(item => ({
         label: item.label, status: item.status, phase: item.phase,
         retryable: item.retryable ?? false, errorCode: item.error?.code,
+        ...(item.sha256 ? { bytes: item.bytes, sha256: item.sha256 } : {}),
         ...(item.filename ? { filename: item.filename, albumName: item.albumName, fileId: item.fileId, mediaUri: item.mediaUri,
           ...(item.durationMs != null ? { durationMs: item.durationMs } : {}) } : {}),
       })),
     };
   }
 
-  return { init, run, retry, cancel, getMcpJob };
+  // A lost HTTP response must not cause the same upload set to create a second album.
+  function findTransfer(grantId, deviceId, mediaIds) {
+    if (!grantId) return;
+    const job = store.read().jobs?.find(j => j.origin === 'mcp' && j.grantId === grantId &&
+      j.targets.length === 1 && j.targets[0].deviceId === deviceId &&
+      j.mediaIds?.length === mediaIds.length && j.mediaIds.every((id, i) => id === mediaIds[i]));
+    if (job) return { jobId: job.id, deviceId, kind: job.kind, count: mediaIds.length };
+  }
+  return { init, run, retry, cancel, getMcpJob, findTransfer };
 }

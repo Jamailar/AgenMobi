@@ -45,6 +45,8 @@ const toolEntries: readonly [string, MessageKey][] = [
   ['press_key', 'mcp.tool.press_key'],
   ['launch_app', 'mcp.tool.launch_app'],
   ['list_apps', 'mcp.tool.list_apps'],
+  ['get_ui_tree', 'mcp.tool.get_ui_tree'],
+  ['send_media', 'mcp.tool.send_media'],
   ['send_images', 'mcp.tool.send_images'],
   ['get_job', 'mcp.tool.get_job'],
   ['retry_job', 'mcp.tool.retry_job'],

@@ -260,3 +260,57 @@ test('Avahi pairing and reconnect discovery accepts only local Android services 
   assert.deepEqual(avahiServices(output, type, nics), [{ name: 'studio-123', type, address: '192.168.40.9:34290' }]);
   assert.deepEqual(avahiServices(row, '_adb-tls-connect._tcp', nics), []);
 });
+
+test('MCP reservations expire, releases restore quota, and a revoked grant cannot finish a live upload', async t => {
+  const root = await temporary(t);
+  const uploads = await createUploads(root);
+  const client = { grantId: 'permitted', origin: 'https://phones.example.com' };
+  const video = { deviceId: 'phone', filename: 'clip.mp4', bytes: 512 * 1024 ** 2 };
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  uploads.prepare(client, video);
+  uploads.prepare(client, video);
+  assert.throws(() => uploads.prepare(client, video), { code: 'UPLOAD_LIMIT' });
+  clock += 600_001;
+  await uploads.sweep([]);
+  for (let i = 0; i < 64; i++) uploads.prepare(client, { ...video, bytes: 1024 });
+  assert.throws(() => uploads.prepare(client, video), { code: 'UPLOAD_LIMIT' });
+  uploads.revoke(client.grantId);
+  const ticket = uploads.prepare(client, video);
+  const req = new Readable({ read() {} });
+  req.headers = { authorization: ticket.headers.Authorization, 'content-length': String(video.bytes) };
+  const rejected = assert.rejects(uploads.receive(req, client.origin, () => true));
+  req.push(Buffer.alloc(1024));
+  await new Promise(resolve => setImmediate(resolve));
+  uploads.revoke(client.grantId);
+  await rejected;
+  assert.deepEqual(await readdir(root), []);
+  assert.ok(uploads.prepare(client, video).uploadId);
+});
+
+test('a busy phone does not consume staged media and failed jobs only retain files during the retry window', async t => {
+  const root = await temporary(t);
+  const uploads = await createUploads(root);
+  const client = { grantId: 'permitted', origin: 'https://phones.example.com' };
+  const data = Buffer.from('89504e470d0a1a0aff', 'hex');
+  const deviceId = 'phone';
+  const parameters = { deviceId, filename: 'card.png', bytes: data.length };
+  const { uploadId } = uploads.prepare(client, parameters);
+  const chunk = { deviceId, uploadId, offset: 0, base64: data.toString('base64') };
+  assert.throws(() => uploads.chunk({ ...client, origin: 'https://elsewhere.example.com' }, chunk), { code: 'UPLOAD_UNAVAILABLE' });
+  await uploads.chunk(client, chunk);
+  const send = { deviceId, uploads: [uploadId] };
+  await assert.rejects(uploads.send(client, send, async () => { throw new Error('busy'); }), /busy/);
+  await uploads.send(client, send, async () => 'job');
+  assert.equal(uploads.available('job'), true);
+  const failed = [{ id: 'job', targets: [{ status: 'failed' }] }];
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  await uploads.sweep(failed);
+  clock += 29 * 60_000;
+  assert.equal(uploads.available('job'), true);
+  clock += 60_001;
+  await uploads.sweep(failed);
+  assert.equal(uploads.available('job'), false);
+  assert.deepEqual(await readdir(root), []);
+});

@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fault, internalPhoneTools, screenshotDefaults, tools } from '../shared/contracts.mjs';
@@ -20,7 +21,7 @@ export const AI_IDLE_MS = 30_000;
 const SNAPSHOT_TTL_MS = 60_000;
 const MAX_WAITERS_PER_DEVICE = 16;
 const basicCapabilities = ['get_screen', 'tap', 'long_press', 'swipe', 'type_text', 'press_key', 'launch_app', 'list_apps'];
-const androidCapabilities = [...basicCapabilities, 'send_images', 'get_job', 'retry_job'];
+const androidCapabilities = [...basicCapabilities, 'get_ui_tree', 'send_media', 'send_images', 'get_job', 'retry_job'];
 
 function mapPoint(x, y, from, to) {
   if (x < 0 || y < 0 || x >= from.width || y >= from.height) {
@@ -536,9 +537,9 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     };
   }
 
-  async function mcp(client, name, input, jobs, { internal = false, allowWake = true } = {}) {
-    const contract = Object.hasOwn(tools, name) ? tools[name]
-      : internal && Object.hasOwn(internalPhoneTools, name) ? internalPhoneTools[name] : undefined;
+  async function mcp(client, name, input, jobs, { internal = false, allowWake = true, mediaIds } = {}) {
+    const contract = internal && Object.hasOwn(internalPhoneTools, name) ? internalPhoneTools[name]
+      : Object.hasOwn(tools, name) ? tools[name] : undefined;
     if (!contract) throw fault('INVALID_ARGUMENT', '未知 MCP 工具：' + name);
     const parsed = contract.params.safeParse(input ?? {});
     if (!parsed.success) throw fault('INVALID_ARGUMENT', 'MCP 工具参数无效' + issueText(parsed.error));
@@ -589,13 +590,20 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
     const permission = device.permissionRevision;
     if (name === 'get_job') {
       checkAiPermission(device, client, permission);
-      return jobs.getMcpJob(args.jobId, device.id);
+      return jobs.getMcpJob(args.jobId, device.id, client.grantId);
     }
     const check = () => aiCheck(device, client, permission);
     check();
     if (name === 'send_images' || name === 'send_image_set' || name === 'send_media' || name === 'retry_job') {
       if (device.platform === 'ios') throw fault('UNSUPPORTED', 'iPhone 暂不支持批量传图到相册');
-      if (name === 'retry_job') jobs.getMcpJob(args.jobId, device.id);
+      if (name === 'send_media' && !internal) {
+        const files = args.files;
+        if (!files.every(path => isAbsolute(path)) ||
+            !(files.length === 1 && /\.mp4$/i.test(files[0]) || files.every(path => /\.(png|jpe?g|webp)$/i.test(path)))) {
+          throw fault('INVALID_ARGUMENT', '请提供这台电脑上的一个 MP4 或一组 PNG、JPEG、WebP 图片的绝对路径');
+        }
+      }
+      if (name === 'retry_job') jobs.getMcpJob(args.jobId, device.id, client.grantId);
       device.owner = client;
       changed();
       const ai = { client, permission, epoch: device.epoch };
@@ -605,8 +613,10 @@ export function createControl({ devices, sessions, adbPath, changed, screenReady
           const retried = await jobs.retry(args.jobId, gate);
           return { jobId: args.jobId, retried };
         }
-        const jobId = await jobs.run({ kind: name === 'send_media' ? 'videos' : 'pictures',
-          deviceIds: [device.id], files: args.files, ...(args.transferKey ? { transferKey: args.transferKey } : {}) }, gate);
+        const video = name === 'send_media' && /\.mp4$/i.test(args.files[0]);
+        const transferKey = args.transferKey ?? (name === 'send_media' ? randomUUID() : undefined);
+        const jobId = await jobs.run({ kind: video ? 'videos' : 'pictures',
+          deviceIds: [device.id], files: args.files, transferKey, grantId: client.grantId, mediaIds }, gate);
         return { jobId };
       } finally { scheduleRelease(device, client); }
     }

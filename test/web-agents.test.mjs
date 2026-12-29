@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
@@ -11,6 +12,8 @@ import { TOTP } from 'otpauth';
 import { serve } from '../src/web/server.mjs';
 import { issueCode } from '../src/web/access.mjs';
 import { createPhoneAgent } from '../src/web/phone-tools.mjs';
+import { createUploads, chunkBytes } from '../src/web/uploads.mjs';
+import { createJobs } from '../src/main/jobs.mjs';
 import { domainName } from '../src/web/signin.mjs';
 import { browserOrigin } from '../src/web/listeners.mjs';
 
@@ -23,6 +26,10 @@ async function start(t) {
   let owner;
   let released = 0;
   const calls = [];
+  const uploads = await createUploads(join(root, 'uploads'));
+  const data = { jobs: [] };
+  const busy = async () => { throw Object.assign(new Error('occupied'), { code: 'DEVICE_BUSY' }); };
+  const jobs = createJobs({ store: { read: () => data, update: async fn => fn(data) }, withDevice: busy });
   const devices = new Map(['phone-a', 'phone-b'].map(id =>
     [id, { id, status: 'online', platform: 'android', record: { name: id, aliases: [id] } }]));
   const control = {
@@ -30,7 +37,11 @@ async function start(t) {
     mcp(client, name, args, jobs, options) {
       calls.push({ name, args, options });
       if (name === 'list_devices') return { devices: [...devices.keys()].map(deviceId =>
-        ({ deviceId, serial: 'private', capabilities: ['tap', 'get_screen', 'send_images'] })) };
+        ({ deviceId, platform: 'android', serial: 'private', capabilities: ['tap', 'get_screen', 'send_images', 'send_media', 'get_job'] })) };
+      if (name === 'send_media') return jobs.run({ kind: args.files[0].endsWith('.mp4') ? 'videos' : 'pictures',
+        deviceIds: [args.deviceId], files: args.files, transferKey: randomUUID(), grantId: client.grantId,
+        mediaIds: options.mediaIds }, busy).then(jobId => ({ jobId }));
+      if (name === 'get_job') return jobs.getMcpJob(args.jobId, args.deviceId, client.grantId);
       if (name === 'get_screen') return { snapshotId: 's', pngBase64: 'AQID' };
       return { ok: true };
     },
@@ -39,7 +50,7 @@ async function start(t) {
     forMcp: () => [...devices.keys()].map(deviceId => ({ deviceId, handle: deviceId })),
     getForMcp: accountId => ({ deviceId: accountId, packageName: 'com.example.test' }),
   };
-  const agent = createPhoneAgent({ registry: { devices }, control, accounts });
+  const agent = createPhoneAgent({ registry: { devices }, control, accounts, jobs, uploads });
   const manager = { agent, attach(c) { owner = c; }, detach() { owner = null; }, invoke: () => ({}) };
   const launch = localPort => serve({ manager, webRoot: root, codes, localPort, proxyPort: 0 });
   let service = await launch(0);
@@ -133,7 +144,7 @@ test('official MCP client discovers OAuth, obtains consent, uses a bounded grant
   assert.ok(names.includes('get_screen') && !names.includes('tap') && !names.includes('get_account'));
   assert.ok(!names.includes('send_images'));
   const result = await client.callTool({ name: 'list_devices', arguments: {} });
-  assert.deepEqual(JSON.parse(result.content[0].text), { devices: [{ deviceId: 'phone-a', capabilities: ['get_screen'] }] });
+  assert.deepEqual(JSON.parse(result.content[0].text), { devices: [{ deviceId: 'phone-a', platform: 'android', capabilities: ['get_screen'] }] });
   const denied = await client.callTool({ name: 'get_screen', arguments: { deviceId: 'phone-b' } });
   assert.ok(denied.isError);
   assert.equal(ctx.calls.length, 1);
@@ -346,4 +357,188 @@ test('Web mode remains disabled across restarts and the SSH recovery page still 
     method: 'POST', headers: { origin: ctx.origin }, body: await issueCode(join(ctx.root, 'login'), true),
   });
   assert.equal(login.status, 200);
+});
+
+const deviceId = 'phone-a';
+const mediaPolicy = { ...policy, level: 'control', media: true };
+const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(80_000)]);
+const uploadArgs = { deviceId, filename: '封面.png', bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') };
+const issue = async (ctx, scope) => ctx.api('agents/issue', { name: 'media', origin: ctx.origin, policy: scope });
+const put = (info, body = png, headers = info.headers) => fetch(info.url, { method: 'PUT', headers, body });
+const call = (client, name, args) => client.callTool({ name, arguments: args });
+async function value(client, name, args) {
+  const result = await call(client, name, args);
+  assert.ok(!result.isError, name + ' failed');
+  return JSON.parse(result.content[0].text);
+}
+async function denied(client, name, args) {
+  assert.equal((await call(client, name, args)).isError, true, name);
+}
+
+test('grant upgrade retains the credential and phone selection, explicit control and media are required', async t => {
+  const ctx = await start(t);
+  await ctx.connect();
+  assert.equal((await issue(ctx, { ...policy, media: true })).status, 400);
+  const screen = await (await issue(ctx, policy)).json();
+  const set = (id, enabled, headers) => ctx.api('agents/media', { id, enabled }, headers);
+  assert.equal((await set(screen.id, true)).status, 400);
+  const { id, token } = await (await issue(ctx, { ...policy, level: 'control' })).json();
+  const first = await agentClient(t, ctx, token);
+  const list = async client => (await client.listTools()).tools.map(tool => tool.name);
+  assert.ok(!(await list(first.client)).includes('send_media'));
+  assert.equal((await set(id, true, { cookie: '' })).status, 401);
+  assert.equal((await set(id, true)).status, 200);
+  assert.equal(ctx.released(), 1);
+  const { client } = await agentClient(t, ctx, token);
+  const names = await list(client);
+  for (const name of ['prepare_media_upload', 'upload_media_chunk', 'send_media', 'get_job', 'retry_job']) {
+    assert.ok(names.includes(name));
+  }
+  for (const name of ['send_images', 'save_account', 'run_workflow']) assert.ok(!names.includes(name));
+  const visible = (await value(client, 'list_devices', {})).devices;
+  assert.equal(visible.length, 1);
+  assert.ok(visible[0].capabilities.includes('prepare_media_upload'));
+  await denied(client, 'prepare_media_upload', { ...uploadArgs, deviceId: 'phone-b' });
+  await denied(client, 'prepare_media_upload', { ...uploadArgs, filename: '../private.png' });
+  await denied(client, 'prepare_media_upload', { ...uploadArgs, filename: 'test.apk' });
+  await denied(client, 'prepare_media_upload', { ...uploadArgs, bytes: 32 * 1024 * 1024 + 1 });
+  await denied(client, 'send_media', { deviceId, files: ['/tmp/image.png'] });
+  const ticket = await value(client, 'prepare_media_upload', uploadArgs);
+  assert.equal((await set(id, false)).status, 200);
+  assert.equal((await put(ticket)).status, 403);
+  const after = (await agentClient(t, ctx, token)).client;
+  assert.ok(!(await list(after)).includes('get_job'));
+  const scopes = (await (await ctx.api('settings')).json()).grants;
+  assert.equal(scopes.find(grant => grant.id === id).media, false);
+  assert.deepEqual(scopes.find(grant => grant.id === id).deviceIds, [deviceId]);
+});
+
+test('one-use raw PUT bypasses the RPC size limit, binds origin, grant, device and job, and survives a lost send response', async t => {
+  const ctx = await start(t);
+  await ctx.connect();
+  const first = await (await issue(ctx, { ...mediaPolicy, deviceIds: [deviceId, 'phone-b'] })).json();
+  const second = await (await issue(ctx, mediaPolicy)).json();
+  const { client } = await agentClient(t, ctx, first.token);
+  const other = (await agentClient(t, ctx, second.token)).client;
+  const ticket = await value(client, 'prepare_media_upload', uploadArgs);
+  assert.equal(ticket.url, ctx.serverUrl + '/media');
+  assert.equal(ticket.method, 'PUT');
+  assert.equal((await put(ticket, png, { cookie: ctx.cookie })).status, 403);
+  assert.equal((await put(ticket, png, { authorization: 'Bearer ' + first.token })).status, 403);
+  assert.equal((await put(ticket, png, { ...ticket.headers, origin: 'https://foreign.invalid' })).status, 403);
+  assert.equal((await put(ticket, png.subarray(0, 50))).status, 422);
+  const send = { deviceId, uploads: [ticket.uploadId] };
+  await denied(client, 'send_media', send);
+  const saved = await put(ticket);
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json();
+  assert.equal(receipt.sha256, uploadArgs.sha256);
+  assert.equal(receipt.bytes, png.length);
+  assert.equal(receipt.complete, true);
+  assert.equal((await put(ticket)).status, 403);
+  await denied(other, 'send_media', send);
+  await denied(client, 'send_media', { ...send, deviceId: 'phone-b' });
+  await denied(client, 'send_media', { deviceId, uploads: [...send.uploads, ...send.uploads] });
+  const job = await value(client, 'send_media', send);
+  assert.equal(job.kind, 'pictures');
+  assert.equal(job.count, 1);
+  assert.deepEqual(await value(client, 'send_media', send), job);
+  assert.equal(ctx.calls.filter(c => c.name === 'send_media').length, 1);
+  const { jobId } = job;
+  assert.equal((await value(client, 'get_job', { deviceId, jobId })).jobId, jobId);
+  await denied(other, 'get_job', { deviceId, jobId });
+  await denied(other, 'retry_job', { deviceId, jobId });
+  await denied(client, 'get_job', { deviceId: 'phone-b', jobId });
+  const info = await (await ctx.api('settings')).text();
+  for (const forbidden of ['am_up_', ticket.uploadId, uploadArgs.filename, uploadArgs.sha256, first.token]) assert.ok(!info.includes(forbidden));
+  assert.ok(!(await readFile(join(ctx.root, 'security', 'access.sqlite'))).includes('am_up_'));
+  const beforeRevoke = await value(client, 'prepare_media_upload', uploadArgs);
+  await ctx.api('agents/revoke', { id: first.id });
+  assert.equal((await put(beforeRevoke)).status, 403);
+});
+
+test('MCP chunk fallback enforces offsets, signatures, checksums and exclusive upload transport', async t => {
+  const ctx = await start(t);
+  await ctx.connect();
+  const credentials = await (await issue(ctx, mediaPolicy)).json();
+  const { client } = await agentClient(t, ctx, credentials.token);
+  const prepare = changes => value(client, 'prepare_media_upload', { ...uploadArgs, ...changes });
+  assert.equal((await put(await prepare({ sha256: '0'.repeat(64) }))).status, 422);
+  assert.equal((await put(await prepare({}), Buffer.alloc(png.length))).status, 422);
+  const ticket = await prepare({});
+  const chunk = offset => ({ deviceId, uploadId: ticket.uploadId, offset, base64: png.subarray(offset, offset + chunkBytes).toString('base64') });
+  await denied(client, 'upload_media_chunk', chunk(1));
+  await denied(client, 'upload_media_chunk', { ...chunk(0), base64: 'xxxx.' });
+  const first = await value(client, 'upload_media_chunk', chunk(0));
+  assert.equal(first.bytes, chunkBytes);
+  assert.equal(first.complete, false);
+  await denied(client, 'upload_media_chunk', chunk(0));
+  assert.equal((await put(ticket)).status, 403);
+  const second = await value(client, 'upload_media_chunk', chunk(first.bytes));
+  const third = await value(client, 'upload_media_chunk', chunk(second.bytes));
+  assert.equal(third.complete, true);
+  assert.equal(third.sha256, uploadArgs.sha256);
+  const mp4 = Buffer.from('000000106674797069736f6d00000001', 'hex');
+  const video = await prepare({ bytes: mp4.length, filename: 'video.mp4', sha256: undefined });
+  assert.equal((await put(video, mp4)).status, 200);
+  await denied(client, 'send_media', { deviceId, uploads: [video.uploadId, ticket.uploadId] });
+  const job = await value(client, 'send_media', { deviceId, uploads: [video.uploadId] });
+  assert.equal(job.kind, 'videos');
+});
+
+test('ranged PUT rolls back a torn part and returns the final digest after a lost acknowledgement', async t => {
+  const ctx = await start(t);
+  await ctx.connect();
+  const credentials = await (await issue(ctx, mediaPolicy)).json();
+  const { client } = await agentClient(t, ctx, credentials.token);
+  const prepare = args => value(client, 'prepare_media_upload', args);
+  const first = await prepare(uploadArgs);
+  const original = { ...uploadArgs, uploadId: first.uploadId };
+  const part = (ticket, start, end) => put(ticket, png.subarray(start, end), {
+    ...ticket.headers, 'content-range': 'bytes ' + start + '-' + (end - 1) + '/' + png.length,
+  });
+  assert.equal(first.offset, 0);
+  assert.equal(first.maxPartBytes, 4 * 1024 ** 2);
+  assert.equal((await part(first, 1, chunkBytes + 1)).status, 422);
+  const one = await (await part(first, 0, chunkBytes)).json();
+  assert.equal(one.complete, false);
+  assert.equal(one.bytes, chunkBytes);
+  assert.notEqual(one.headers.Authorization, first.headers.Authorization);
+  assert.equal((await part(first, 0, chunkBytes)).status, 403);
+  const { request } = await import('node:http');
+  const { setTimeout: delay } = await import('node:timers/promises');
+  const { readdir } = await import('node:fs/promises');
+  const [dir] = await readdir(join(ctx.root, 'uploads'));
+  const partial = join(ctx.root, 'uploads', dir, uploadArgs.filename);
+  const interrupted = request(one.url, { method: 'PUT', headers: { ...one.headers, 'content-length': chunkBytes,
+    'content-range': 'bytes ' + chunkBytes + '-' + (chunkBytes * 2 - 1) + '/' + png.length } });
+  interrupted.on('error', () => {});
+  interrupted.write(Buffer.alloc(1234, 255));
+  async function waitSize(size) {
+    for (let i = 0; i < 150; i++) {
+      if ((await stat(partial)).size === size) return;
+      await delay(10);
+    }
+    assert.fail('Timed out waiting for partial file');
+  }
+  try { await waitSize(chunkBytes + 1234); }
+  finally { interrupted.destroy(); }
+  await waitSize(chunkBytes);
+  await denied(client, 'prepare_media_upload', { ...original, sha256: '1'.repeat(64) });
+  await denied(client, 'prepare_media_upload', { ...original, filename: 'other.png' });
+  const resumed = await prepare(original);
+  assert.equal(resumed.offset, chunkBytes);
+  assert.equal((await part(one, chunkBytes, png.length)).status, 403);
+  const final = await part(resumed, chunkBytes, png.length);
+  assert.equal(final.status, 200);
+  await final.body.cancel();
+  const receipt = await prepare(original);
+  assert.equal(receipt.complete, true);
+  assert.equal(receipt.offset, png.length);
+  assert.equal(receipt.sha256, uploadArgs.sha256);
+  assert.ok(!receipt.headers);
+  assert.deepEqual(await readFile(partial), png);
+  const sent = await value(client, 'send_media', { deviceId, uploads: [first.uploadId] });
+  assert.equal(sent.kind, 'pictures');
+  await denied(client, 'prepare_media_upload', original);
 });

@@ -22,6 +22,13 @@ export declare const en: {
   readonly "access.localOnly": string;
   readonly "access.open": string;
   readonly "access.enableFirst": string;
+  readonly "web.mediaScope": string;
+  readonly "web.allowMedia": string;
+  readonly "web.stopMedia": string;
+  readonly "web.mediaEnabled": string;
+  readonly "web.mediaDisabled": string;
+  readonly "mcp.tool.get_ui_tree": string;
+  readonly "mcp.tool.send_media": string;
   readonly "web.editScope": string;
   readonly "web.installMcp": string;
   readonly "web.signIn": string;

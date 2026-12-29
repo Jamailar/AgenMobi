@@ -55,7 +55,8 @@ const instructions = [
   '2. 调用 get_screen 读屏。tap、swipe、long_press 的坐标以返回图片的像素为准（width × height，左上角为原点），不是手机原始分辨率，AgenMobi 会自动换算。',
   '3. 每个 snapshotId 只能用于一次 tap、swipe、long_press、type_text 或 press_key，并在 60 秒后过期。待用截图的设备占用持续至 expiresAt。操作后重新 get_screen 确认结果。',
   '4. type_text 和 press_key 不依赖坐标，可省略 snapshotId 连续调用，例如 tap 输入框 → type_text → press_key ENTER。',
-  '5. 错误以 JSON 返回 code、message、retryable 和 hint，按 hint 处理。CONTROL_DENIED 表示用户已手动接管或会话已失效，请停止并告知用户。',
+  '5. Android 发布素材用 send_media 将本机图片或 MP4 送入独立相册。轮询 get_job 确认 succeeded，按返回的 albumName 和 filename 选素材。发帖前核对当前账号和内容，传输完成不代表已发布。',
+  '6. 错误以 JSON 返回 code、message、retryable 和 hint，按 hint 处理。CONTROL_DENIED 表示用户已手动接管或会话已失效，请停止并告知用户。',
 ].join('\n');
 
 async function getEndpoint() {

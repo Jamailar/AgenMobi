@@ -78,3 +78,27 @@ test('acquire_device times out cleanly and takeover rejects waiting clients with
   control.takeover('phone1');
   await assert.rejects(waiting, err => err.code === 'CONTROL_DENIED');
 });
+
+test('MCP sends one MP4 or ordered pictures with a server-owned album and respects the phone lease', async () => {
+  const { control } = makeFixture();
+  const c1 = { destroyed: false }, c2 = { destroyed: false };
+  const jobs = { run: async request => { jobs.last = request; return 'job-id'; } };
+  const send = (client, files, extra) => control.mcp(client, 'send_media', { deviceId: 'phone1', files, ...extra }, jobs);
+  await assert.rejects(send(c1, ['relative.png']), { code: 'INVALID_ARGUMENT' });
+  await assert.rejects(send(c1, ['/tmp/app.apk']), { code: 'INVALID_ARGUMENT' });
+  await assert.rejects(send(c1, ['/tmp/test.png', '/tmp/test.mp4']), { code: 'INVALID_ARGUMENT' });
+  await assert.rejects(send(c1, ['/tmp/test.mp4'], { transferKey: '918e7d2b-4585-43d8-89ee-a09b57190c5a' }), { code: 'INVALID_ARGUMENT' });
+  assert.ok(!jobs.last);
+  assert.deepEqual(await send(c1, ['/tmp/test.MP4']), { jobId: 'job-id' });
+  assert.equal(jobs.last.kind, 'videos');
+  assert.match(jobs.last.transferKey, /^[\da-f-]{36}$/);
+  const before = jobs.last.transferKey;
+  const photos = ['/tmp/2.PNG', '/tmp/1.jpeg', '/tmp/3.webp'];
+  await assert.rejects(send(c2, photos), { code: 'DEVICE_BUSY' });
+  await control.mcp(c1, 'release_device', { deviceId: 'phone1' });
+  await send(c2, photos);
+  assert.equal(jobs.last.kind, 'pictures');
+  assert.deepEqual(jobs.last.files, photos);
+  assert.notEqual(jobs.last.transferKey, before);
+  control.disconnect(c2);
+});

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createJobs } from '../src/main/jobs.mjs';
@@ -14,8 +15,9 @@ async function waitFor(jobs, id) {
   throw new Error('Video job did not settle');
 }
 
-test('typed transfer indexes a video or an ordered image album and reuses verified files', async () => {
+test('typed transfer indexes a video or an ordered image album and reuses verified files', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agenmobi-video-job-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const source = join(dir, 'clip.mp4');
   const statePath = join(dir, 'state.json');
   const adbPath = join(dir, 'fake-adb');
@@ -41,7 +43,9 @@ if (op === 'push') {
 } else if (op === 'sha256sum') {
   const file = state.files[rest[0]];
   if (!file) process.exit(1);
-  output = file.hash + '  ' + rest[0];
+  output = (state.corrupt ? '0'.repeat(64) : file.hash) + '  ' + rest[0];
+} else if (op === 'rm') {
+  delete state.files[rest.at(-1)];
 } else if (op === 'mv') {
   state.files[rest[1]] = state.files[rest[0]];
   delete state.files[rest[0]];
@@ -65,6 +69,8 @@ process.stdout.write(output);
   assert.deepEqual(first.items[0].fileId, '42');
   assert.equal(first.items[0].mediaUri, 'content://media/external/video/media/42');
   assert.equal(first.items[0].durationMs, 12000);
+  assert.equal(first.items[0].bytes, (await readFile(source)).length);
+  assert.equal(first.items[0].sha256, createHash('sha256').update(await readFile(source)).digest('hex'));
   assert.equal(first.items[0].filename, `agenmobi-${transferKey}.mp4`);
   assert.equal(first.items[0].albumName, `AgenMobi-${transferKey.replaceAll('-', '').slice(0, 12)}`);
   const second = await waitFor(jobs, await run());
@@ -82,6 +88,14 @@ process.stdout.write(output);
   assert.notEqual(album.items[0].mediaUri, album.items[1].mediaUri);
   assert.equal((await waitFor(jobs, await pictures())).status, 'succeeded');
   assert.equal(JSON.parse(await readFile(statePath, 'utf8')).pushes, 3);
+  const prior = JSON.parse(await readFile(statePath, 'utf8'));
+  await writeFile(statePath, JSON.stringify({ ...prior, corrupt: true }));
+  const rejected = await waitFor(jobs, await run());
+  assert.equal(rejected.status, 'failed');
+  assert.equal(rejected.items[0].errorCode, 'HASH_MISMATCH');
+  assert.equal(rejected.items[0].retryable, true);
+  assert.equal(rejected.items[0].mediaUri, undefined);
+  assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')).files, prior.files);
 });
 
 test('cancelling a queued video does not start a transfer', async () => {

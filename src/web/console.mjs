@@ -283,7 +283,7 @@ export async function createWebViewer({ context, directory, webDirectory = direc
     sendVideo: (...args) => viewer?.video.sendVideo(...args) ?? false,
     setCertificate(value) { fingerprint = value; changed(); },
     get fingerprint() { return fingerprint; },
-    agent: createPhoneAgent({ registry, control, accounts }),
+    agent: createPhoneAgent({ registry, control, accounts, jobs, uploads }),
     setWebEnabled(value) { webEnabled = value; changed(); context.changed(); },
     async screenshot(id) {
       return control.withDevice(id, async ({ transportId, assertCurrent }) => {

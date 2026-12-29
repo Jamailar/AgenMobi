@@ -6,7 +6,7 @@ import { day, digest, secret } from './security-store.mjs';
 export const agentName = z.string().trim().min(1).max(80).regex(/^[^\p{Cc}\p{Cf}]+$/u);
 const scope = z.object({
   deviceIds: ids.min(1), level: z.enum(['devices', 'screen', 'control']),
-  accounts: z.boolean(), edit: z.boolean().default(false), days: z.union([z.literal(1), z.literal(30), z.literal(90), z.literal(365)]),
+  media: z.boolean().default(false), accounts: z.boolean(), edit: z.boolean().default(false), days: z.union([z.literal(1), z.literal(30), z.literal(90), z.literal(365)]),
 }).strict();
 
 export function openGrants(store, devices, disconnect) {
@@ -26,10 +26,10 @@ export function openGrants(store, devices, disconnect) {
     db.exec('DELETE FROM events WHERE id <= (SELECT MAX(id) - 500 FROM events)');
   }
   function authorize(input) {
-    const { deviceIds, level, accounts, edit, days } = scope.parse(input);
+    const { deviceIds, level, accounts, edit, media, days } = scope.parse(input);
     const known = new Set(devices().map(d => d.id));
-    if ((edit && !accounts) || deviceIds.some(id => !known.has(id))) throw new Error('Invalid device');
-    return { policy: { deviceIds: [...new Set(deviceIds)], level, accounts, edit }, expires: Date.now() + days * day };
+    if ((edit && !accounts) || (media && level !== 'control') || deviceIds.some(id => !known.has(id))) throw new Error('Invalid device');
+    return { policy: { deviceIds: [...new Set(deviceIds)], level, accounts, edit, media }, expires: Date.now() + days * day };
   }
   function remove(record, reason = 'revoked') {
     if (!record) return;
@@ -90,6 +90,27 @@ export function openGrants(store, devices, disconnect) {
     remove(db.prepare('SELECT id,name FROM grants WHERE origin=? AND client=? AND (access=? OR refresh=?)')
       .get(origin, client, hash, hash));
   }
+  function mediaGrant(id, origin, deviceId) {
+    const grant = db.prepare('SELECT policy,name FROM grants WHERE id=? AND origin=? AND expires>?')
+      .get(id, origin, Date.now());
+    if (!grant) return;
+    const policy = JSON.parse(grant.policy);
+    if (policy.media && policy.level === 'control' && policy.deviceIds.includes(deviceId)) return grant.name;
+  }
+  function setMedia(id, enabled) {
+    const row = db.prepare('SELECT name,policy FROM grants WHERE id=? AND expires>?').get(z.uuid().parse(id), Date.now());
+    if (!row || typeof enabled !== 'boolean') throw new Error('Invalid grant');
+    const policy = JSON.parse(row.policy);
+    if (policy.level !== 'control') throw new Error('Control permission required');
+    if (Boolean(policy.media) === enabled) return;
+    atomic(() => {
+      db.prepare('UPDATE grants SET policy=? WHERE id=?').run(JSON.stringify({ ...policy, media: enabled }), id);
+      event(row.name, enabled ? 'media_enabled' : 'media_disabled');
+    });
+    // Sessions snapshot their available tools. Close these sessions on a scope
+    // change. The OAuth tokens, original phone selection and expiry stay intact.
+    disconnect(id);
+  }
   function list() {
     clean();
     const rows = db.prepare('SELECT id,origin,name,client,policy,created,expires,lastUsed FROM grants ORDER BY created DESC').all();
@@ -97,7 +118,7 @@ export function openGrants(store, devices, disconnect) {
     return { grants: rows.map(({ client, policy, ...rest }) => ({ ...rest, ...JSON.parse(policy), oauth: Boolean(client) })), events };
   }
   return {
-    authorize, issue, personal, authenticate, forRefresh, rotate, revokeToken, list, clean, event,
+    authorize, issue, personal, authenticate, forRefresh, rotate, revokeToken, list, clean, event, setMedia, mediaGrant,
     revoke(id) { remove(db.prepare('SELECT id,name FROM grants WHERE id=?').get(z.uuid().parse(id))); },
     retireOrigin(origin) {
       for (const row of db.prepare('SELECT id,name FROM grants WHERE origin=?').all(origin)) remove(row);

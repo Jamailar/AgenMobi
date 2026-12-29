@@ -11,7 +11,7 @@ export const webCommands = {
   webSettings: z.object({
     action: z.enum(['settings', 'code', 'security/sessions', 'security/domain', 'security/setup',
       'security/password', 'security/confirm', 'security/remove-password', 'security/remove-key',
-      'agents/revoke', 'agents/issue']),
+      'agents/revoke', 'agents/issue', 'agents/media']),
     body: z.record(z.string(), z.unknown()).optional(),
   }).strict(),
 };

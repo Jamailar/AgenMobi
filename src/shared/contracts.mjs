@@ -31,7 +31,9 @@ const screen = { ...deviceRef, snapshotId: snapshotRef };
 /** Default screenshot bound: most vision models downscale larger images, which would skew the coordinates they read. */
 export const screenshotDefaults = { maxSize: 1568, maxPixels: 1_150_000 };
 
-const imagePaths = z.array(z.string().startsWith('/').max(4096)).min(1).max(64)
+// Files refer to the local desktop only. HTTP tools use opaque upload IDs.
+const absolutePath = z.string().max(4096).regex(/^(?:\/|[a-z]:[\\/])[^\0\r\n]+$/i);
+const imagePaths = z.array(absolutePath).min(1).max(64)
   .refine(files => JSON.stringify(files).length <= 60_000);
 
 export const deviceContextFields = {
@@ -142,22 +144,29 @@ export const tools = {
     description: '列出指定设备上可从桌面启动的应用包名（iPhone 上是 Bundle ID），userApp 为 true 表示用户安装的应用。需要设备可用；此工具不占用设备。',
     params: z.object(deviceRef).strict(), read: true,
   },
+  get_ui_tree: {
+    description: '在 get_screen 后读取 Android 当前应用、活动页和控件树。坐标与截图对齐，不消费 snapshotId。',
+    params: z.object(screen).strict(), read: true,
+  },
+  send_media: {
+    description: '把桌面主机上的一条 MP4，或按顺序排列的 JPEG、PNG、WebP 图片导入 Android 独立相册。files 为本机绝对路径。返回 jobId。用 get_job 确认已入库，再打开发布页选择对应相册。',
+    params: z.object({ ...deviceRef, files: imagePaths.max(32) }).strict(),
+  },
   send_images: {
     description: '把本机图片按传入顺序送到指定设备的相册。返回 jobId；用 get_job 确认相册索引完成后再打开图片选择器。',
     params: z.object({ ...device, files: imagePaths }).strict(),
   },
   get_job: {
-    description: '查询指定设备上的 MCP 传图任务和逐张图片的状态。unknown 表示结果待核对。',
+    description: '查询本次传图或传视频的状态、相册、文件名和媒体 URI。succeeded 表示已入库。unknown 请先核对，避免重复发送。',
     params: z.object({ ...device, jobId: id }).strict(), read: true,
   },
   retry_job: {
-    description: '补做传图任务中明确失败且可重试的条目。已成功或结果未知的条目不会重复发送。',
+    description: '补做媒体传输中明确失败且可重试的条目。已成功或结果未知的条目不会重复发送。',
     params: z.object({ ...device, jobId: id }).strict(),
   },
 };
 
 export const internalPhoneTools = {
-  get_ui_tree: { params: z.object(screen).strict() },
   send_media: { params: z.object({ ...device, files: imagePaths.length(1), transferKey: z.uuid() }).strict() },
   send_image_set: { params: z.object({ ...device, files: imagePaths.max(9), transferKey: z.uuid() }).strict() },
 };
@@ -199,7 +208,7 @@ export const workflowRunFields = {
     .describe('按账号定向：list_accounts 返回的 accountId。会在账号所在的手机上执行，并告诉 AI 使用这个账号。'),
   message: z.string().trim().max(4000).optional().describe('本次输入：要发布的文字、补充要求等。会附在工作流说明后交给手机上的 AI。'),
   variables: z.record(z.string().min(1).max(40), z.string().max(500)).optional().describe('工作流里 {{变量名}} 的取值。'),
-  files: z.array(z.string().startsWith('/').max(4096)).max(20).optional().describe('本机文件的绝对路径（图片、HTML、文本等），会复制给 AI 作为材料。'),
+  files: z.array(absolutePath).max(20).optional().describe('本机文件的绝对路径（图片、HTML、文本等），会复制给 AI 作为材料。'),
   urls: z.array(z.url({ protocol: /^https?$/ }).max(4000)).max(20).optional().describe('要 AI 阅读的网页链接。'),
   requestId: z.uuid().optional().describe('幂等键。网络重试时复用同一个值，不会重复执行。'),
   callbackUrl: z.url({ protocol: /^https?$/ }).max(2000).optional()

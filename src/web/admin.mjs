@@ -170,6 +170,9 @@ export function createAdmin({ codes, store, remote, manager, listeners, active, 
         case '/api/security/remove-key':
           signIn.removeKey(body.id);
           return finish(true);
+        case '/api/agents/media':
+          remote.grants.setMedia(body.id, body.enabled);
+          return respond(200);
         case '/api/agents/issue':
           if (!endpoints(origin).includes(body.origin)) return respond(403);
           return respond(200, remote.grants.personal(body.origin, body.name, body.policy));
