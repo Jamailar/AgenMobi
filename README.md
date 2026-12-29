@@ -142,6 +142,20 @@ The first connection opens a browser. Check the client and callback URL, select 
 
 Browser sessions and agent grants are separate. A standard browser session lasts seven days. Passkey sign-in on a domain offers **Trust this browser for 1 year**. Valid sessions survive service restarts. Changing security settings and approving new agents requires verification within the last 15 minutes. See [MCP tools and permissions](docs/MCP.md).
 
+### Send media to Android
+
+Under **Settings → MCP**, give the agent phone control and enable **Import images and MP4 videos into the selected phones’ galleries**. Existing HTTP grants start with media transfer disabled. Reconnect the agent after changing access.
+
+Run these commands from the source directory on the computer that holds the files. Use Node.js 22.12 or later and a signed-in Codex CLI. Replace `PHONE_ID` with a device ID from the first command.
+
+```sh
+npm run mcp:send -- --server agenmobi-remote --list
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./cover.png ./page-2.jpg
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./clip.mp4
+```
+
+Send up to 32 images or one MP4 per job. The helper checks SHA-256 on the phone and waits for Android to index the files. Use the returned album and filenames to select the correct media. Verify the active account, order and content before posting. See the [media transfer guide](docs/MCP.md#传图片和视频) for other clients and resumable uploads.
+
 ## Build from source
 
 Run these commands in the source directory with Node.js 22.12 or newer and npm. The first asset download needs network access and `curl`.

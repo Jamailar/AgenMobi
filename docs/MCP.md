@@ -25,6 +25,7 @@ codex mcp login agenmobi-remote
 | 设备列表 | 仅列出被授权的 Android 手机 |
 | 查看屏幕和应用 | 增加应用列表、截图、页面控件树。画面可能含个人信息 |
 | 控制手机 | 增加独占控制、点击、长按、滑动、输入、按键与打开应用 |
+| 向已选手机的相册传入图片和 MP4 视频 | 需先允许控制手机。可以上传素材、导入相册和检查或重试本次授权的任务。默认关闭 |
 | 读取账号、设备档案和 SIM 卡信息 | 独立于屏幕权限。与控制权限同时授予后可按账号启动应用 |
 | 编辑档案 | 需先允许读取。可编辑设备资料、SIM 和账号记录，包括删除账号 |
 
@@ -37,6 +38,49 @@ codex mcp login agenmobi-remote
 ### Linux 主机本地接入
 
 在 Linux 的本机管理页选择「MCP → 本地」，使用 `http://127.0.0.1:17866/mcp`。也可在建立了同端口 SSH 转发的电脑上使用。这个地址在其他电脑上指向各自的本机。首次连接同样需要浏览器授权。关闭 Web 模式后，HTTP MCP 暂停，Linux 的本机管理页仍可用于恢复。
+
+## 传图片和视频
+
+先用 `list_devices` 选定 Android 手机。桌面 stdio 可以读取这台桌面电脑的路径。Linux 本机 HTTP、SSH 转发和远程 HTTPS 都走上传流程。远程主机看不到 Agent 电脑上的路径。
+
+在「设置 → MCP → 已授权的 Agent」找到对应的授权。已具备「控制手机」的授权可以单独勾选媒体传输。更改需要最近 15 分钟内的管理员验证。重新连接 Agent 后，手机范围、账号权限和原到期日保持不变。关闭会中断该授权的连接，已存入手机的素材会保留。
+
+### Codex 直接发文件
+
+素材所在的电脑需要 Node.js 22.12 或以上版本，以及支持 `mcpServer/tool/call` 的 Codex CLI。进入源码目录运行。这个脚本只使用 Node.js 内置模块。把 `agenmobi-remote` 换成 `codex mcp list` 中的连接名，把 `PHONE_ID` 换成第一条命令返回的 `deviceId`。
+
+```sh
+npm run mcp:send -- --server agenmobi-remote --list
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./封面.png ./正文.jpg
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./视频.mp4
+```
+
+- 脚本复用 Codex 保存的授权。它检查上传地址、文件长度和 SHA-256，等手机媒体库登记成功后释放控制权。输出中 `items` 的顺序与文件参数一致。远程上传用通用文件名，避免发送源路径。
+- 如果已有 Agent 占用手机，给传输命令加 `--stage`。它只在主机暂存并输出 `{deviceId, uploads}`。让持有手机的 Agent 用同一授权把这组参数交给 `send_media`。也可以先传好素材再控制手机。
+- 大文件自动分段。暂时断网时脚本会重新获取进度。收到续传提示后，用原设备和同一份文件加 `--resume UPLOAD_ID`。任务已提交时用 `--device PHONE_ID --job JOB_ID` 查询，避免重复导入。
+- 连接名默认为 `agenmobi`。Windows 找不到 Codex 可执行文件时，可以将 `CODEX_BIN` 指向本机的 `codex.exe`。遇到自签名证书错误，先核对指纹并让系统和 Node.js 信任对应证书。
+
+### 其他 MCP 客户端
+
+客户端需要在素材所在环境读取文件。下面的上传协议由 AgenMobi 提供，适用于支持 MCP 工具调用和 HTTPS 的客户端。
+
+| 步骤 | 调用 | 结果与检查 |
+| --- | --- | --- |
+| 1. 准备 | `prepare_media_upload({deviceId, filename, bytes, sha256})` | 每个文件单独准备。只传文件名。返回 `uploadId` 和一次性 PUT 凭证。SHA-256 用十六进制表示，分段和续传时必填 |
+| 2. 上传 | `PUT /mcp/media` | 向同源地址传原始文件，带返回的 `Authorization` 和准确的 `Content-Length`。只用一次，不跟随跳转。核对 `complete`、字节数和 SHA-256 |
+| 3. 导入 | `send_media({deviceId, uploads})` | `uploads` 是按顺序排列的上传 ID。每次传一条 MP4，或最多 32 张 JPEG、PNG、WebP 图片。返回 `jobId` |
+| 4. 查验 | `get_job({deviceId, jobId})` | 等待 `succeeded`。核对每个条目的 `albumName`、`filename`、`bytes`、`sha256` 和 `mediaUri`。系统提供时还会返回视频时长 `durationMs` |
+| 5. 选素材 | `get_screen`、`get_ui_tree` 和触控工具 | 在目标 App 核对实际登录账号。打开选择器，按独立相册和编号选文件，核对顺序与预览。完成后 `release_device` |
+
+单张图片最多 32 MiB，单条 MP4 最多 512 MiB。临时区最多 64 个文件，共 1 GiB。成功后自动清除暂存文件。未使用的上传在最后一段写入后 10 分钟过期，服务重启也会清空暂存。上传 ID 绑定授权、访问地址和设备。不要把凭证写入链接、日志或对话。
+
+大文件可按返回的 `maxPartBytes` 分段 PUT。每段带 `Content-Range: bytes START-END/TOTAL`，结束位置包含在范围内。非末段至少 32 KiB。下一段从响应的 `bytes` 开始，使用响应中的新凭证。断线后，用原参数和 `uploadId` 再次调用 `prepare_media_upload`，从返回的 `offset` 继续。反向代理需允许该路径、PUT、Authorization、Content-Range 和足够的请求体大小。
+
+只能调用 MCP 工具的程序可以改用 `upload_media_chunk({deviceId, uploadId, offset, base64})`。由客户端代码把每块最多 32 KiB 的原始数据编码成标准 Base64。首块偏移为 0，以后用响应的 `bytes`，直到 `complete` 为真。大视频优先用 HTTPS 传输。
+
+如果 `send_media` 的回执丢失，使用相同授权和设备，按原顺序再次提交同一组上传 ID，可找回原任务。`retry_job` 只重试明确失败且可重试的条目。失败任务的文件最多暂存约 30 分钟。`unknown` 需先在手机核对。`succeeded` 只表示素材已入库。目标 App 可能还需要相册访问权限，发布操作需单独确认。
+
+主机使用已授权的 [ADB](https://developer.android.com/tools/adb) 复制媒体文件，校验后查询 [Android 系统媒体库](https://developer.android.com/training/data-storage/shared/media)。整个流程无需 root、任意 Shell 权限或访问第三方应用的私有数据库。
 
 ## 桌面本地 MCP
 
@@ -97,6 +141,10 @@ codex mcp login agenmobi-remote
 | `acquire_device` | `deviceId`，可选 `timeoutMs`（默认 20000，最大 25000） | 排队获取并独占指定手机的 MCP 控制权（多 Agent FIFO 排队，人工接管时立即返回 `CONTROL_DENIED`）。 |
 | `release_device` | `deviceId` | 立即释放当前 MCP 会话对指定手机的独占权，唤醒队列中的下一个 Agent。 |
 | `get_screen` | `deviceId`，可选 `maxSize` | 返回 PNG 图片和 JSON 元数据。 |
+| `get_ui_tree` | `deviceId`、`snapshotId` | 读取当前 Android 应用、活动页和控件信息，保留这张截图的操作机会。 |
+| `send_media` | `deviceId`、`files` | 桌面 stdio 使用本机绝对路径，传一条 MP4 或按顺序传最多 32 张图片。每个任务创建独立相册。HTTP 使用上文的 `uploads`。 |
+| `send_images` | `deviceId`、`files` | 兼容原桌面本地传图流程。 |
+| `get_job`、`retry_job` | `deviceId`、`jobId` | 查询媒体任务，或重试可安全重做的失败项。 |
 | `tap` | `deviceId`、`snapshotId`、`x`、`y` | 点击一次。 |
 | `long_press` | `deviceId`、`snapshotId`、`x`、`y`，可选 `durationMs`（300–3000，默认 800） | 原地按住。 |
 | `swipe` | `deviceId`、`snapshotId`、`fromX`、`fromY`、`toX`、`toY`，可选 `durationMs`（80–3000，默认 300） | 手指从起点滑到终点。向上滑看下方内容。 |

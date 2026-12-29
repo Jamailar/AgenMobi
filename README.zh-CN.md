@@ -142,6 +142,20 @@ codex mcp login agenmobi-remote
 
 浏览器和 Agent 分开授权。普通浏览器会话有效期为 7 天。在域名上使用通行密钥登录时可勾选「信任此浏览器 1 年」。有效会话可以跨服务重启恢复。修改安全设置和批准新 Agent 需要最近 15 分钟内完成验证。[MCP 工具与权限说明](docs/MCP.md)
 
+### 让 Agent 把素材传到 Android
+
+在「设置 → MCP」中，为需要传素材的 Agent 选择「控制手机」，勾选「向已选手机的相册传入图片和 MP4 视频」。已有的远程授权默认关闭传输。修改后让 Agent 重新连接。
+
+在素材所在的电脑进入源码目录。使用 Node.js 22.12 以上版本和已登录的 Codex CLI。下面的命令沿用上例的连接名。先列出手机，再用返回的 `deviceId` 替换 `PHONE_ID`。
+
+```sh
+npm run mcp:send -- --server agenmobi-remote --list
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./cover.png ./page-2.jpg
+npm run mcp:send -- --server agenmobi-remote --device PHONE_ID ./clip.mp4
+```
+
+成功后按返回的相册名和文件名选素材。工具会核对手机上的 SHA-256 和系统媒体库记录。发布前仍需核对账号、顺序和内容。其他客户端和断点续传见[媒体传输指南](docs/MCP.md#传图片和视频)。
+
 ## 从源码运行和打包
 
 在源码根目录使用 Node.js 22.12 或更高版本和 npm。首次准备资源需要联网和 `curl`。
