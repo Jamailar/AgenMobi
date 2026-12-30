@@ -25,6 +25,10 @@ Unsigned local builds require no certificate. For a signed release, set `AGENMOB
 
 Build the archives with `npm run package:linux -- x64` and `npm run package:linux -- arm64`. Run `bash scripts/package-deb.sh /path/to/AgenMobi-VERSION-linux-ARCH.tar.gz` once for each trusted archive on Debian. The script stages files without starting services or requiring root. Check the version, architecture and payload with `dpkg-deb --info` and `dpkg-deb --contents`. The ARM64 archive uses the distribution's ADB. The Debian package declares the dependency. See [Linux setup](Linux-Web.md) for service and data locations.
 
+## Codex media helper
+
+Run `npm run package:mcp` to build the cross-platform `mcp-media.zip`. Extract it outside the checkout. Run `npm run mcp:send -- --help` in the extracted folder without installing dependencies. The archive includes the two client scripts, a minimal package manifest, instructions and the license. The client uses the operator's own Codex login at runtime.
+
 ## Materials and verification
 
 - macOS includes separate FFmpeg executables and shared libraries. Run `node scripts/package-media-sources.mjs` after building to collect the source bundle. The release's `media-sources.tar.gz` contains the upstream source archives pinned by [the media lockfile](../scripts/media-sources.lock), build script and media guard source. Extract into a fresh directory and run `bash scripts/build-media.sh arm64` or `bash scripts/build-media.sh x64`. The script verifies the archives and writes to `.m0/media/`. Changes to a signed binary require a new signature.

@@ -146,7 +146,7 @@ codex mcp login agenmobi-remote
 
 在「设置 → MCP」中，为需要传素材的 Agent 选择「控制手机」，勾选「向已选手机的相册传入图片和 MP4 视频」。已有的远程授权默认关闭传输。修改后让 Agent 重新连接。
 
-在素材所在的电脑进入源码目录。使用 Node.js 22.12 以上版本和已登录的 Codex CLI。下面的命令沿用上例的连接名。先列出手机，再用返回的 `deviceId` 替换 `PHONE_ID`。
+在素材所在的电脑从 [Releases](../../releases/latest) 下载并解压 `AgenMobi-…-mcp-media.zip`。进入包含 `package.json` 的目录，也可直接进入源码目录。使用 Node.js 22.12 以上版本和已登录的 Codex CLI，无需执行 `npm install`。下面的命令沿用上例的连接名。先列出手机，再用返回的 `deviceId` 替换 `PHONE_ID`。
 
 ```sh
 npm run mcp:send -- --server agenmobi-remote --list

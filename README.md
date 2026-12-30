@@ -146,7 +146,7 @@ Browser sessions and agent grants are separate. A standard browser session lasts
 
 Under **Settings → MCP**, give the agent phone control and enable **Import images and MP4 videos into the selected phones’ galleries**. Existing HTTP grants start with media transfer disabled. Reconnect the agent after changing access.
 
-Run these commands from the source directory on the computer that holds the files. Use Node.js 22.12 or later and a signed-in Codex CLI. Replace `PHONE_ID` with a device ID from the first command.
+On the computer that holds the files, extract `AgenMobi-…-mcp-media.zip` from [Releases](../../releases/latest). Open a terminal in the folder containing `package.json`. The same commands work in the source checkout. Use Node.js 22.12 or later and a signed-in Codex CLI. No `npm install` is needed for this helper. Replace `PHONE_ID` with a device ID from the first command.
 
 ```sh
 npm run mcp:send -- --server agenmobi-remote --list

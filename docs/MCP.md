@@ -47,7 +47,7 @@ codex mcp login agenmobi-remote
 
 ### Codex 直接发文件
 
-素材所在的电脑需要 Node.js 22.12 或以上版本，以及支持 `mcpServer/tool/call` 的 Codex CLI。进入源码目录运行。这个脚本只使用 Node.js 内置模块。把 `agenmobi-remote` 换成 `codex mcp list` 中的连接名，把 `PHONE_ID` 换成第一条命令返回的 `deviceId`。
+素材所在的电脑需要 Node.js 22.12 或以上版本，以及支持 `mcpServer/tool/call` 的 Codex CLI。解压 [Releases](../../../releases/latest) 中的 `AgenMobi-…-mcp-media.zip`，进入包含 `package.json` 的目录。也可在源码目录运行。脚本只使用 Node.js 内置模块。把 `agenmobi-remote` 换成 `codex mcp list` 中的连接名，把 `PHONE_ID` 换成第一条命令返回的 `deviceId`。
 
 ```sh
 npm run mcp:send -- --server agenmobi-remote --list

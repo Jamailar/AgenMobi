@@ -19,6 +19,7 @@
     "smoke:media": "node scripts/media-smoke.mjs",
     "smoke:group": "node scripts/group-smoke.mjs",
     "mcp:send": "node scripts/mcp/send-media.mjs",
+    "package:mcp": "node scripts/package-mcp.mjs",
     "m0:prepare": "node m0/prepare.mjs",
     "m0:build": "esbuild m0/renderer.mjs --bundle --format=esm --outfile=.m0/renderer.js",
     "m0": "npm run m0:build && electron m0/main.mjs",
