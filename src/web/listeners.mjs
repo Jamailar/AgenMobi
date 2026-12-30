@@ -53,6 +53,8 @@ export async function listenWeb({ store, tls, tlsDirectory, port, localPort, pro
     const server = pair ? https(pair, handler) : http(handler);
     server.requestTimeout = 180_000;
     server.headersTimeout = 15_000;
+    // Let a reverse proxy with a 60s idle pool retire its loopback connection first.
+    if (kind === 'domain') server.keepAliveTimeout = 75_000;
     server.on('upgrade', (req, socket, head) => upgrade(req, socket, head, kind));
     await new Promise((resolve, reject) => {
       server.once('error', reject);
